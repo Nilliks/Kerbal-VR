@@ -19,6 +19,10 @@ namespace KerbalVR
 		public static bool vrRealWindowsStereo = true;      // draw RealWindows once per eye (see RealWindowsStereo)
 		public static bool vrResetAudio = false;            // restart the game's sound output shortly after VR starts
 		public static bool vrDisableTufx = false;
+		// Temporal anti-aliasing blends each frame with the one before.  Scatterer's has no working two-eye path and
+		// leaves a faint copy of the scene that follows the head; TUFX's depends on motion vectors Scatterer replaces.
+		public static bool vrDisableScattererTaa = true;
+		public static bool vrDisableTufxTaa = true;
 		public static bool vrDisableGodrays = true;
 		public static bool vrDisableSunflare = true;
 		public static bool vrLowOcean = false;
@@ -31,7 +35,7 @@ namespace KerbalVR
 
 		public static readonly string[] boolSettingNames =
 		{
-			nameof(vrDisableRealWindows), nameof(vrRealWindowsStereo), nameof(vrResetAudio), nameof(vrDisableTufx), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
+			nameof(vrDisableRealWindows), nameof(vrRealWindowsStereo), nameof(vrResetAudio), nameof(vrDisableTufx), nameof(vrDisableScattererTaa), nameof(vrDisableTufxTaa), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
 			nameof(vrDisableReflectionUpdates), nameof(vrDisableSSR), nameof(vrDisableParallaxScaledShadows),
 		};
 
@@ -84,6 +88,8 @@ namespace KerbalVR
 			Step("World and hand scale", VrScale.Apply);
 			Step("RealWindows", () => RealWindows(running && (vrDisableRealWindows || RealWindowsStereo.Failed)));
 			Step("TUFX", () => Tufx(running && vrDisableTufx));
+			Step("TUFX anti-aliasing", () => TufxTaa(running && vrDisableTufxTaa));
+			Step("Scatterer anti-aliasing", () => ScattererTaa(running && vrDisableScattererTaa));
 			Step("Scatterer godrays", () => Godrays(running && vrDisableGodrays));
 			Step("Scatterer sunflare", () => Sunflare(running && vrDisableSunflare));
 			Step("Scatterer ocean", () => Ocean(running && vrLowOcean));
@@ -220,7 +226,83 @@ namespace KerbalVR
 			}
 		}
 
+		// TUFX puts its profile back on scene loads and camera changes, so this is also called every few seconds while VR is on
+		const int TufxTemporalAntialiasing = 3;
+		const int TufxFastApproximateAntialiasing = 1;
+		static readonly Dictionary<UnityEngine.Object, object> tufxSavedAntialiasing = new Dictionary<UnityEngine.Object, object>();
+
+		static void TufxTaa(bool off)
+		{
+			if (!off && tufxSavedAntialiasing.Count == 0) return;
+
+			Type layerType = FindType("UnityEngine.Rendering.PostProcessing.PostProcessLayer");
+			FieldInfo modeField = layerType == null ? null : AccessTools.Field(layerType, "antialiasingMode");
+			if (modeField == null) return;
+
+			if (off)
+			{
+				foreach (UnityEngine.Object layer in Resources.FindObjectsOfTypeAll(layerType))
+				{
+					object mode = modeField.GetValue(layer);
+					if (Convert.ToInt32(mode) != TufxTemporalAntialiasing) continue;
+
+					if (!tufxSavedAntialiasing.ContainsKey(layer)) tufxSavedAntialiasing[layer] = mode;
+					modeField.SetValue(layer, Enum.ToObject(modeField.FieldType, TufxFastApproximateAntialiasing));
+					Utils.Log($"TUFX temporal anti-aliasing replaced by FXAA on {layer.name} for VR");
+				}
+			}
+			else
+			{
+				foreach (var pair in tufxSavedAntialiasing)
+				{
+					if (pair.Key != null) modeField.SetValue(pair.Key, pair.Value);
+				}
+				tufxSavedAntialiasing.Clear();
+				Utils.Log("TUFX anti-aliasing restored");
+			}
+		}
+
+		/// <summary>Called every few seconds while VR is on, for things other mods put back by themselves.</summary>
+		public static void Enforce()
+		{
+			if (!vrOn) return;
+			Step("TUFX anti-aliasing", () => TufxTaa(vrDisableTufxTaa));
+		}
+
 		// ---------------- Scatterer ----------------
+
+		static bool scattererTaaOff;
+		static object scattererSavedTaaThreshold;
+
+		// Scatterer skips its temporal anti-aliasing while the frame rate is below this setting, so a huge value switches it off
+		static void ScattererTaa(bool off)
+		{
+			if (!off && !scattererTaaOff) return;
+
+			object scatterer = ScattererInstance();
+			if (scatterer == null) return;
+			object settings = Traverse.Create(scatterer).Field("mainSettings").GetValue();
+			if (settings == null) return;
+			Traverse threshold = Traverse.Create(settings).Field("disableTaaBelowFrameRateThreshold");
+			if (!threshold.FieldExists()) return;
+
+			if (off)
+			{
+				if (!scattererTaaOff)
+				{
+					scattererSavedTaaThreshold = threshold.GetValue();
+					scattererTaaOff = true;
+					Utils.Log("Scatterer temporal anti-aliasing switched off for VR");
+				}
+				threshold.SetValue(100000);
+			}
+			else
+			{
+				scattererTaaOff = false;
+				threshold.SetValue(scattererSavedTaaThreshold);
+				Utils.Log("Scatterer temporal anti-aliasing restored");
+			}
+		}
 
 		static object ScattererInstance()
 		{

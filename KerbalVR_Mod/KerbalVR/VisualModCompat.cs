@@ -173,6 +173,8 @@ namespace KerbalVR
 			sampleTime = 0;
 			sampleFrames = 0;
 
+			VrModSwitches.Enforce();
+
 			if (!vrAutoResolution || vrRenderScale <= 0) return;
 			if (autoScale <= 0) autoScale = vrRenderScale;
 

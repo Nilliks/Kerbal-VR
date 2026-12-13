@@ -37,7 +37,7 @@ namespace KerbalVR
 		/// <summary>True if RealWindows is installed and was patched.</summary>
 		public static bool Available => patched;
 
-		static bool Active => patched && !Failed && VrModSwitches.vrRealWindowsStereo && Core.IsVrRunning;
+		static bool Active => patched && !Failed && VrModSwitches.vrRealWindowsStereo && !VrModSwitches.vrDisableRealWindows && Core.IsVrRunning;
 
 		// RealWindows.PortalPipeline members
 		static FieldInfo f_main, f_intCam, f_behindCam, f_rendering, f_wantActive, f_interiors, f_matComposite, f_matFix;

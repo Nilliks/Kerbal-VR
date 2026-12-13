@@ -239,6 +239,8 @@ namespace KerbalVR
 			ModToggle(ref VrModSwitches.vrRealWindowsStereo, RealWindowsStereo.Failed ? " RealWindows drawn for each eye (failed this session, see log)" : " RealWindows drawn for each eye (slower; without it windows look wrong in VR)");
 			ModToggle(ref VrModSwitches.vrResetAudio, " Restart game sound when VR starts, so it follows the headset");
 			ModToggle(ref VrModSwitches.vrDisableTufx, " TUFX post-processing off");
+			ModToggle(ref VrModSwitches.vrDisableScattererTaa, " Scatterer temporal anti-aliasing off (it leaves a faint ghost image in VR)");
+			ModToggle(ref VrModSwitches.vrDisableTufxTaa, " TUFX temporal anti-aliasing replaced by FXAA");
 			ModToggle(ref VrModSwitches.vrDisableGodrays, " Scatterer cloud godrays off");
 			ModToggle(ref VrModSwitches.vrDisableSunflare, " Scatterer sunflare off");
 			ModToggle(ref VrModSwitches.vrLowOcean, " Scatterer ocean at low quality (short pause when switching)");
