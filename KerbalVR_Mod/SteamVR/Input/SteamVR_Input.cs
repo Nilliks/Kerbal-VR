@@ -50,7 +50,9 @@ namespace Valve.VR
         {
             get
             {
-                return Time.frameCount >= (startupFrame - 1) && Time.frameCount <= (startupFrame + 1);
+                // KerbalVR: also treat "SteamVR input not initialized yet" as startup, so that actions can be
+                // hooked up before SteamVR is running without trying to read from it.
+                return initialized == false || (Time.frameCount >= (startupFrame - 1) && Time.frameCount <= (startupFrame + 1));
             }
         }
 
