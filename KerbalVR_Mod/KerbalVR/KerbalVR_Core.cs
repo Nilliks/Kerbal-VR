@@ -239,6 +239,7 @@ namespace KerbalVR
 				}
 
 				IsVrRunning = running;
+				VrQuality.SetVrRunning(running);
 
 				if (running)
 				{

@@ -68,6 +68,7 @@ namespace KerbalVR
 			{
 				settingsNode.config.TryGetValue(nameof(kerbalEyePosition), ref kerbalEyePosition);
 				settingsNode.config.TryGetValue(nameof(Core.requireHeadsetPresent), ref Core.requireHeadsetPresent);
+				VrQuality.Load(settingsNode.config);
 				settingsNode.config.TryGetEnum<KeyCode>("toggleKey", ref toggleKey, toggleKey);
 			}
 
@@ -79,6 +80,7 @@ namespace KerbalVR
 			var harmony = new Harmony("KerbalVR");
 			harmony.PatchAll(Assembly.GetExecutingAssembly());
 			CameraFOVPatch.PatchAll(harmony);
+			VisualModCompat.PatchAll(harmony);
 		}
 
 		public void LateUpdate()
@@ -128,6 +130,12 @@ namespace KerbalVR
 				}
 
 				KerbalVR.Core.SetVrRunningDesired(Core.IsVrRunning && Scene.SceneSupportsVR(gameScene));
+
+				if (Core.IsVrRunning)
+				{
+					// the game re-applies its own graphics settings on scene changes
+					VrQuality.SetVrRunning(true);
+				}
 			}
 		}
 		private void OnPSystemReady()
