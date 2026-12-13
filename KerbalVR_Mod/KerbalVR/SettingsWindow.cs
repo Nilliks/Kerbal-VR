@@ -34,7 +34,7 @@ namespace KerbalVR
 		float m_pendingScatterRange = -1;
 
 		static readonly int[] cloudChoices = { -1, 6, 8, 9 };
-		static readonly string[] cloudLabels = { "Same as 2D", "Normal", "Lower", "Lowest" };
+		static readonly string[] cloudLabels = { "Same as 2D", "Normal", "Lower*", "Lowest*" };
 		static readonly float[] tessellationChoices = { -1, 32, 16, 8, 1 };
 		static readonly string[] tessellationLabels = { "Same as 2D", "32", "16", "8", "Off" };
 
@@ -215,6 +215,7 @@ namespace KerbalVR
 			GUILayout.Label("Cloud detail (EVE volumetric clouds):");
 			int cloudIndex = Mathf.Max(0, Array.IndexOf(cloudChoices, VrModSwitches.vrCloudUpscaling));
 			int newCloudIndex = GUILayout.Toolbar(cloudIndex, cloudLabels);
+			GUILayout.Label("* may leave faint trails behind moving clouds in VR");
 			if (newCloudIndex != cloudIndex)
 			{
 				VrModSwitches.vrCloudUpscaling = cloudChoices[newCloudIndex];

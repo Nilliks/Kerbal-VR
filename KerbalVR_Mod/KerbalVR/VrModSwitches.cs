@@ -51,6 +51,7 @@ namespace KerbalVR
 		static bool rebuiltForStereo;
 
 		static bool realWindowsOff;
+		static bool realWindowsSwitchedOffByUs;
 		static object realWindowsSavedStartEnabled;
 		static bool tufxOff;
 		static bool godraysOff;
@@ -101,7 +102,6 @@ namespace KerbalVR
 		public static void OnSceneLoaded()
 		{
 			oceanLow = false;
-			parallaxScaledShadowsOff = false;
 		}
 
 		static void Step(string name, Action action)
@@ -159,6 +159,7 @@ namespace KerbalVR
 					{
 						flight.Field("switchedOn").SetValue(false);
 						flight.Method("SwitchOff").GetValue();
+						realWindowsSwitchedOffByUs = true;
 						Utils.Log("RealWindows switched off for VR");
 					}
 				}
@@ -169,7 +170,11 @@ namespace KerbalVR
 				startEnabled.SetValue(realWindowsSavedStartEnabled);
 
 				UnityEngine.Object instance = UnityEngine.Object.FindObjectOfType(flightType);
-				if (instance != null && realWindowsSavedStartEnabled is bool wasEnabled && wasEnabled)
+				bool switchedOffByUs = realWindowsSwitchedOffByUs;
+				realWindowsSwitchedOffByUs = false;
+
+				// don't turn it on if the player had switched it off themselves before VR started
+				if (instance != null && switchedOffByUs)
 				{
 					Traverse.Create(instance).Field("switchedOn").SetValue(true);
 					Utils.Log("RealWindows switched back on");
@@ -430,17 +435,26 @@ namespace KerbalVR
 
 			// scaled space (from orbit) raymarched shadows
 			{
+				// the renderer lives for the whole session, so go by its own state rather than ours
 				bool off = running && vrDisableParallaxScaledShadows;
-				if (off != parallaxScaledShadowsOff)
-				{
-					object enabledInSettings = GetStructField(settings, "scaledGlobalSettings", "scaledSpaceShadows", out _, out _, out _);
-					Type rendererType = FindType("Parallax.Scaled_System.RaymarchedShadowsRenderer");
-					object renderer = rendererType == null ? null : Traverse.Create(rendererType).Property("Instance").GetValue() ?? Traverse.Create(rendererType).Field("Instance").GetValue();
+				Type rendererType = FindType("Parallax.Scaled_System.RaymarchedShadowsRenderer");
+				var renderer = rendererType == null ? null : Traverse.Create(rendererType).Field("Instance").GetValue() as Behaviour;
 
-					parallaxScaledShadowsOff = off;
-					if (renderer != null && enabledInSettings is bool enabled && enabled)
+				if (renderer != null)
+				{
+					if (off && renderer.enabled)
 					{
-						Traverse.Create(renderer).Method(off ? "Disable" : "Enable").GetValue();
+						Traverse.Create(renderer).Method("Disable").GetValue();
+						parallaxScaledShadowsOff = true;
+					}
+					else if (!off && parallaxScaledShadowsOff)
+					{
+						// only turn it back on if we were the ones who turned it off
+						parallaxScaledShadowsOff = false;
+						if (!renderer.enabled)
+						{
+							Traverse.Create(renderer).Method("Enable").GetValue();
+						}
 					}
 				}
 			}
