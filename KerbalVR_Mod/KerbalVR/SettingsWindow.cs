@@ -108,13 +108,48 @@ namespace KerbalVR
 			GUILayout.Label("<b>Used only while VR is on</b>");
 
 			// resolution scale
-			GUILayout.Label($"Resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (lower is faster and uses less memory)");
+			if (Core.IsVrRunning && VrQuality.MeasuredFps > 0)
+			{
+				GUILayout.Label($"Frame rate: {VrQuality.MeasuredFps:0} fps");
+			}
+
+			GUILayout.Label(VrQuality.vrAutoResolution
+				? $"Maximum resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (now using {Mathf.RoundToInt(VrQuality.CurrentRenderScale * 100)}%)"
+				: $"Resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (lower is faster and uses less memory)");
 			float scale = GUILayout.HorizontalSlider(VrQuality.vrRenderScale, 0.4f, 1.5f);
 			scale = Mathf.Round(scale * 20.0f) / 20.0f; // 5% steps, since every change reallocates the eye pictures
 			if (!Mathf.Approximately(scale, VrQuality.vrRenderScale))
 			{
 				VrQuality.vrRenderScale = scale;
+				VrQuality.ResetAutoResolution();
 				Changed();
+			}
+
+			// automatic resolution
+			bool auto = GUILayout.Toggle(VrQuality.vrAutoResolution, " Automatic resolution (lower it when frames run late)");
+			if (auto != VrQuality.vrAutoResolution)
+			{
+				VrQuality.vrAutoResolution = auto;
+				VrQuality.ResetAutoResolution();
+				Changed();
+			}
+			if (VrQuality.vrAutoResolution)
+			{
+				GUILayout.Label($"Target frame rate: {VrQuality.vrTargetFps:0} fps");
+				float target = Mathf.Round(GUILayout.HorizontalSlider(VrQuality.vrTargetFps, 30.0f, 90.0f) / 5.0f) * 5.0f;
+				if (!Mathf.Approximately(target, VrQuality.vrTargetFps))
+				{
+					VrQuality.vrTargetFps = target;
+					Changed();
+				}
+
+				GUILayout.Label($"Lowest resolution allowed: {Mathf.RoundToInt(VrQuality.vrMinRenderScale * 100)}%");
+				float min = Mathf.Round(GUILayout.HorizontalSlider(VrQuality.vrMinRenderScale, 0.3f, 1.0f) * 20.0f) / 20.0f;
+				if (!Mathf.Approximately(min, VrQuality.vrMinRenderScale))
+				{
+					VrQuality.vrMinRenderScale = min;
+					Changed();
+				}
 			}
 
 			// anti-aliasing
@@ -184,6 +219,9 @@ namespace KerbalVR
 					{ nameof(VrQuality.vrAntiAliasing), VrQuality.vrAntiAliasing.ToString(CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrPixelLightCount), VrQuality.vrPixelLightCount.ToString(CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrShadowDistanceScale), VrQuality.vrShadowDistanceScale.ToString("0.##", CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrAutoResolution), VrQuality.vrAutoResolution ? "True" : "False" },
+					{ nameof(VrQuality.vrTargetFps), VrQuality.vrTargetFps.ToString("0", CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrMinRenderScale), VrQuality.vrMinRenderScale.ToString("0.##", CultureInfo.InvariantCulture) },
 				};
 
 				string path = Path.Combine(KSPUtil.ApplicationRootPath, SettingsRelativePath);

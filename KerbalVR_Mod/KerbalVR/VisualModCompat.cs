@@ -69,6 +69,87 @@ namespace KerbalVR
 		public static float vrRenderScale = 1.0f;
 		public static float vrShadowDistanceScale = 1.0f;
 
+		// automatic resolution: lowers the eye resolution when the frame rate falls below the target, and raises it
+		// again (up to vrRenderScale) when there is headroom
+		public static bool vrAutoResolution = false;
+		public static float vrTargetFps = 45.0f;
+		public static float vrMinRenderScale = 0.5f;
+
+		const float AutoSampleSeconds = 3.0f;
+		const float AutoRaiseAfterSeconds = 12.0f;
+		static float autoScale = -1.0f;
+		static float sampleTime;
+		static int sampleFrames;
+		static float headroomTime;
+
+		/// <summary>The resolution scale currently in use while VR is running.</summary>
+		public static float CurrentRenderScale => vrAutoResolution && autoScale > 0 ? Mathf.Min(autoScale, vrRenderScale) : vrRenderScale;
+
+		/// <summary>The frame rate measured over the last sample window, or 0 if not measured yet.</summary>
+		public static float MeasuredFps { get; private set; }
+
+		public static void ResetAutoResolution()
+		{
+			autoScale = vrRenderScale;
+			sampleTime = 0;
+			sampleFrames = 0;
+			headroomTime = 0;
+		}
+
+		/// <summary>Called once per frame.</summary>
+		public static void Update()
+		{
+			if (!applied) return;
+
+			sampleTime += Time.unscaledDeltaTime;
+			sampleFrames++;
+			if (sampleTime < AutoSampleSeconds) return;
+
+			MeasuredFps = sampleFrames / sampleTime;
+			sampleTime = 0;
+			sampleFrames = 0;
+
+			if (!vrAutoResolution || vrRenderScale <= 0) return;
+			if (autoScale <= 0) autoScale = vrRenderScale;
+
+			float minScale = Mathf.Min(vrMinRenderScale, vrRenderScale);
+
+			if (MeasuredFps < vrTargetFps * 0.9f)
+			{
+				headroomTime = 0;
+				if (autoScale > minScale + 0.01f)
+				{
+					autoScale = Mathf.Max(minScale, autoScale - 0.1f);
+					ApplyRenderScale();
+					Utils.Log($"Auto resolution: {MeasuredFps:0} fps is below the {vrTargetFps:0} fps target, lowering to {autoScale:0.00}");
+				}
+			}
+			else if (MeasuredFps > vrTargetFps * 1.2f)
+			{
+				headroomTime += AutoSampleSeconds;
+				if (headroomTime >= AutoRaiseAfterSeconds && autoScale < vrRenderScale - 0.01f)
+				{
+					headroomTime = 0;
+					autoScale = Mathf.Min(vrRenderScale, autoScale + 0.05f);
+					ApplyRenderScale();
+					Utils.Log($"Auto resolution: {MeasuredFps:0} fps has headroom, raising to {autoScale:0.00}");
+				}
+			}
+			else
+			{
+				headroomTime = 0;
+			}
+		}
+
+		static void ApplyRenderScale()
+		{
+			float scale = CurrentRenderScale;
+			if (scale > 0 && !Mathf.Approximately(UnityEngine.XR.XRSettings.eyeTextureResolutionScale, scale))
+			{
+				UnityEngine.XR.XRSettings.eyeTextureResolutionScale = scale;
+			}
+		}
+
 		static bool applied;
 		static int savedAntiAliasing;
 		static int savedPixelLightCount;
@@ -81,6 +162,9 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrPixelLightCount), ref vrPixelLightCount);
 			node.TryGetValue(nameof(vrRenderScale), ref vrRenderScale);
 			node.TryGetValue(nameof(vrShadowDistanceScale), ref vrShadowDistanceScale);
+			node.TryGetValue(nameof(vrAutoResolution), ref vrAutoResolution);
+			node.TryGetValue(nameof(vrTargetFps), ref vrTargetFps);
+			node.TryGetValue(nameof(vrMinRenderScale), ref vrMinRenderScale);
 		}
 
 		public static void SetVrRunning(bool running)
@@ -94,15 +178,13 @@ namespace KerbalVR
 					savedRenderScale = UnityEngine.XR.XRSettings.eyeTextureResolutionScale;
 					savedShadowDistance = QualitySettings.shadowDistance;
 					applied = true;
+					ResetAutoResolution();
 				}
 
 				// these are re-applied every time because the game resets them when it applies its own settings
 				if (vrAntiAliasing >= 0) QualitySettings.antiAliasing = vrAntiAliasing;
 				if (vrPixelLightCount >= 0) QualitySettings.pixelLightCount = Mathf.Min(vrPixelLightCount, savedPixelLightCount);
-				if (vrRenderScale > 0 && !Mathf.Approximately(UnityEngine.XR.XRSettings.eyeTextureResolutionScale, vrRenderScale))
-				{
-					UnityEngine.XR.XRSettings.eyeTextureResolutionScale = vrRenderScale;
-				}
+				ApplyRenderScale();
 				if (vrShadowDistanceScale > 0) QualitySettings.shadowDistance = savedShadowDistance * Mathf.Min(vrShadowDistanceScale, 1.0f);
 
 				Utils.Log($"VR quality applied: antiAliasing {savedAntiAliasing} -> {QualitySettings.antiAliasing}, pixelLightCount {savedPixelLightCount} -> {QualitySettings.pixelLightCount}, renderScale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale}, shadowDistance {savedShadowDistance} -> {QualitySettings.shadowDistance}, eye texture {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight}");
