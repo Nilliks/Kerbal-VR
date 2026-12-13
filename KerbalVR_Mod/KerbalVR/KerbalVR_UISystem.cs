@@ -467,15 +467,15 @@ namespace KerbalVR
 			{
 				if (clickDown)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseDown");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver);
 				}
 				else if (isClicking)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseDrag");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseDrag", SendMessageOptions.DontRequireReceiver);
 				}
 				else if (clickUp)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseUp");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseUp", SendMessageOptions.DontRequireReceiver);
 				}
 			}
 
@@ -506,11 +506,11 @@ namespace KerbalVR
 			{
 				if (m_lastHitCollider)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseExit");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseExit", SendMessageOptions.DontRequireReceiver);
 				}
 				if (hitCollider)
 				{
-					hitCollider.gameObject.SendMessage("OnMouseEnter");
+					hitCollider.gameObject.SendMessage("OnMouseEnter", SendMessageOptions.DontRequireReceiver);
 				}
 
 				m_lastHitCollider = hitCollider;
@@ -519,7 +519,7 @@ namespace KerbalVR
 
 			if (m_lastHitCollider)
 			{
-				m_lastHitCollider.gameObject.SendMessage("OnMouseOver");
+				m_lastHitCollider.gameObject.SendMessage("OnMouseOver", SendMessageOptions.DontRequireReceiver);
 			}
 
 			// Send enter events and update the highlight.
