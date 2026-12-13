@@ -89,6 +89,7 @@ namespace KerbalVR
 				{
 					savedTextureLimit = QualitySettings.masterTextureLimit;
 					textureLimitApplied = true;
+					Utils.Log($"VR texture detail: the game is at masterTextureLimit {savedTextureLimit} (its own setting is {GameSettings.TEXTURE_QUALITY}), VR setting is {vrTextureLimit}");
 					textureLimitAppliedAt = Time.realtimeSinceStartup;
 				}
 
