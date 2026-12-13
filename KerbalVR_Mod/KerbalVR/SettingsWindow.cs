@@ -1,0 +1,227 @@
+using KSP.UI.Screens;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using UnityEngine.XR;
+
+namespace KerbalVR
+{
+	/// <summary>
+	/// In-game window for the VR settings.  Opened from the toolbar button or with the modifier key + F9.
+	/// Changes apply immediately and are saved back to GameData/KerbalVR/settings.cfg.
+	/// Note this is a normal (monitor) window; it is not drawn inside the headset.
+	/// </summary>
+	[KSPAddon(KSPAddon.Startup.Instantly, true)]
+	public class SettingsWindow : MonoBehaviour
+	{
+		const string SettingsRelativePath = "GameData/KerbalVR/settings.cfg";
+		static readonly int[] antiAliasingChoices = { 0, 2, 4, 8 };
+		static readonly string[] antiAliasingLabels = { "Off", "2x", "4x", "8x" };
+
+		ApplicationLauncherButton m_button;
+		bool m_visible;
+		bool m_dirty;
+		Rect m_windowRect = new Rect(300, 120, 380, 10);
+		int m_windowId;
+		string m_status = string.Empty;
+
+		void Awake()
+		{
+			DontDestroyOnLoad(this);
+			m_windowId = GetInstanceID();
+			GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
+			GameEvents.onGUIApplicationLauncherUnreadifying.Add(OnLauncherUnreadifying);
+		}
+
+		void OnDestroy()
+		{
+			GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
+			GameEvents.onGUIApplicationLauncherUnreadifying.Remove(OnLauncherUnreadifying);
+		}
+
+		void AddButton()
+		{
+			if (m_button != null || ApplicationLauncher.Instance == null || !Core.IsVrEnabled) return;
+
+			Texture2D icon = GameDatabase.Instance.GetTexture("KerbalVR/Textures/app_button_logo", false);
+			if (icon == null) icon = Texture2D.whiteTexture;
+
+			m_button = ApplicationLauncher.Instance.AddModApplication(
+				() => m_visible = true,
+				() => m_visible = false,
+				null, null, null, null,
+				ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW | ApplicationLauncher.AppScenes.SPACECENTER |
+				ApplicationLauncher.AppScenes.VAB | ApplicationLauncher.AppScenes.SPH | ApplicationLauncher.AppScenes.TRACKSTATION,
+				icon);
+		}
+
+		void OnLauncherUnreadifying(GameScenes scene)
+		{
+			SaveIfDirty();
+		}
+
+		void Update()
+		{
+			if (Core.IsVrEnabled && GameSettings.MODIFIER_KEY.GetKey() && Input.GetKeyDown(KeyCode.F9))
+			{
+				m_visible = !m_visible;
+				if (m_button != null)
+				{
+					if (m_visible) m_button.SetTrue(false); else m_button.SetFalse(false);
+				}
+				if (!m_visible) SaveIfDirty();
+			}
+		}
+
+		void OnGUI()
+		{
+			if (!m_visible) return;
+
+			GUI.skin = HighLogic.Skin;
+			m_windowRect = GUILayout.Window(m_windowId, m_windowRect, DrawWindow, "KerbalVR Settings");
+		}
+
+		void DrawWindow(int id)
+		{
+			GUILayout.BeginVertical();
+
+			string state = Core.IsVrRunning ? "running" : (Core.IsVrInitialized ? "off" : "not started");
+			GUILayout.Label($"VR is {state}.");
+			if (Core.IsVrRunning)
+			{
+				GUILayout.Label($"Eye picture: {XRSettings.eyeTextureWidth} x {XRSettings.eyeTextureHeight} per eye");
+			}
+
+			if (GUILayout.Button(Core.IsVrRunning ? "Switch VR off" : "Switch VR on"))
+			{
+				Core.SetVrRunningDesired(!Core.IsVrRunning);
+			}
+			if (Core.IsVrRunning && GUILayout.Button("Recentre view"))
+			{
+				Core.ResetVRPosition();
+			}
+
+			GUILayout.Space(8);
+			GUILayout.Label("<b>Used only while VR is on</b>");
+
+			// resolution scale
+			GUILayout.Label($"Resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (lower is faster and uses less memory)");
+			float scale = GUILayout.HorizontalSlider(VrQuality.vrRenderScale, 0.4f, 1.5f);
+			scale = Mathf.Round(scale * 20.0f) / 20.0f; // 5% steps, since every change reallocates the eye pictures
+			if (!Mathf.Approximately(scale, VrQuality.vrRenderScale))
+			{
+				VrQuality.vrRenderScale = scale;
+				Changed();
+			}
+
+			// anti-aliasing
+			GUILayout.Label("Anti-aliasing (MSAA):");
+			int aaIndex = Mathf.Max(0, Array.IndexOf(antiAliasingChoices, VrQuality.vrAntiAliasing));
+			int newAaIndex = GUILayout.Toolbar(aaIndex, antiAliasingLabels);
+			if (newAaIndex != aaIndex || VrQuality.vrAntiAliasing != antiAliasingChoices[newAaIndex])
+			{
+				VrQuality.vrAntiAliasing = antiAliasingChoices[newAaIndex];
+				Changed();
+			}
+
+			// pixel lights
+			GUILayout.Label($"Pixel lights: {VrQuality.vrPixelLightCount}");
+			int lights = Mathf.RoundToInt(GUILayout.HorizontalSlider(VrQuality.vrPixelLightCount, 0, 32));
+			if (lights != VrQuality.vrPixelLightCount)
+			{
+				VrQuality.vrPixelLightCount = lights;
+				Changed();
+			}
+
+			// shadow distance
+			GUILayout.Label($"Shadow distance: {Mathf.RoundToInt(VrQuality.vrShadowDistanceScale * 100)}%");
+			float shadows = Mathf.Round(GUILayout.HorizontalSlider(VrQuality.vrShadowDistanceScale, 0.1f, 1.0f) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(shadows, VrQuality.vrShadowDistanceScale))
+			{
+				VrQuality.vrShadowDistanceScale = shadows;
+				Changed();
+			}
+
+			GUILayout.Space(8);
+			if (!string.IsNullOrEmpty(m_status)) GUILayout.Label(m_status);
+
+			GUILayout.BeginHorizontal();
+			if (GUILayout.Button("Save")) SaveIfDirty(true);
+			if (GUILayout.Button("Close"))
+			{
+				m_visible = false;
+				if (m_button != null) m_button.SetFalse(false);
+				SaveIfDirty();
+			}
+			GUILayout.EndHorizontal();
+
+			GUILayout.EndVertical();
+			GUI.DragWindow();
+		}
+
+		void Changed()
+		{
+			m_dirty = true;
+			m_status = "Changed (not saved yet)";
+			if (Core.IsVrRunning)
+			{
+				VrQuality.SetVrRunning(true);
+			}
+		}
+
+		void SaveIfDirty(bool force = false)
+		{
+			if (!m_dirty && !force) return;
+
+			try
+			{
+				var values = new Dictionary<string, string>
+				{
+					{ nameof(VrQuality.vrRenderScale), VrQuality.vrRenderScale.ToString("0.##", CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrAntiAliasing), VrQuality.vrAntiAliasing.ToString(CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrPixelLightCount), VrQuality.vrPixelLightCount.ToString(CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrShadowDistanceScale), VrQuality.vrShadowDistanceScale.ToString("0.##", CultureInfo.InvariantCulture) },
+				};
+
+				string path = Path.Combine(KSPUtil.ApplicationRootPath, SettingsRelativePath);
+				var lines = new List<string>(File.ReadAllLines(path));
+
+				foreach (var pair in values)
+				{
+					// keep the file's layout and comments; only replace the value
+					var regex = new Regex(@"^(\s*" + Regex.Escape(pair.Key) + @"\s*=\s*)([^/]*?)(\s*(//.*)?)$");
+					bool found = false;
+					for (int i = 0; i < lines.Count; i++)
+					{
+						Match match = regex.Match(lines[i]);
+						if (match.Success)
+						{
+							lines[i] = match.Groups[1].Value + pair.Value + match.Groups[3].Value;
+							found = true;
+							break;
+						}
+					}
+
+					if (!found)
+					{
+						// add it after the opening brace of the KerbalVRConfig node
+						int brace = lines.FindIndex(line => line.Trim() == "{");
+						lines.Insert(brace < 0 ? lines.Count : brace + 1, "\t" + pair.Key + " = " + pair.Value);
+					}
+				}
+
+				File.WriteAllLines(path, lines.ToArray());
+				m_dirty = false;
+				m_status = "Saved";
+			}
+			catch (Exception e)
+			{
+				m_status = "Could not save settings: " + e.Message;
+				Utils.LogError("Could not save settings: " + e);
+			}
+		}
+	}
+}

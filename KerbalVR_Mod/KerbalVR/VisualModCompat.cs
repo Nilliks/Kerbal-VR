@@ -67,17 +67,20 @@ namespace KerbalVR
 		public static int vrAntiAliasing = 0;
 		public static int vrPixelLightCount = 8;
 		public static float vrRenderScale = 1.0f;
+		public static float vrShadowDistanceScale = 1.0f;
 
 		static bool applied;
 		static int savedAntiAliasing;
 		static int savedPixelLightCount;
 		static float savedRenderScale;
+		static float savedShadowDistance;
 
 		public static void Load(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrAntiAliasing), ref vrAntiAliasing);
 			node.TryGetValue(nameof(vrPixelLightCount), ref vrPixelLightCount);
 			node.TryGetValue(nameof(vrRenderScale), ref vrRenderScale);
+			node.TryGetValue(nameof(vrShadowDistanceScale), ref vrShadowDistanceScale);
 		}
 
 		public static void SetVrRunning(bool running)
@@ -89,21 +92,27 @@ namespace KerbalVR
 					savedAntiAliasing = QualitySettings.antiAliasing;
 					savedPixelLightCount = QualitySettings.pixelLightCount;
 					savedRenderScale = UnityEngine.XR.XRSettings.eyeTextureResolutionScale;
+					savedShadowDistance = QualitySettings.shadowDistance;
 					applied = true;
 				}
 
 				// these are re-applied every time because the game resets them when it applies its own settings
 				if (vrAntiAliasing >= 0) QualitySettings.antiAliasing = vrAntiAliasing;
 				if (vrPixelLightCount >= 0) QualitySettings.pixelLightCount = Mathf.Min(vrPixelLightCount, savedPixelLightCount);
-				if (vrRenderScale > 0) UnityEngine.XR.XRSettings.eyeTextureResolutionScale = vrRenderScale;
+				if (vrRenderScale > 0 && !Mathf.Approximately(UnityEngine.XR.XRSettings.eyeTextureResolutionScale, vrRenderScale))
+				{
+					UnityEngine.XR.XRSettings.eyeTextureResolutionScale = vrRenderScale;
+				}
+				if (vrShadowDistanceScale > 0) QualitySettings.shadowDistance = savedShadowDistance * Mathf.Min(vrShadowDistanceScale, 1.0f);
 
-				Utils.Log($"VR quality applied: antiAliasing {savedAntiAliasing} -> {QualitySettings.antiAliasing}, pixelLightCount {savedPixelLightCount} -> {QualitySettings.pixelLightCount}, renderScale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale}, eye texture {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight}");
+				Utils.Log($"VR quality applied: antiAliasing {savedAntiAliasing} -> {QualitySettings.antiAliasing}, pixelLightCount {savedPixelLightCount} -> {QualitySettings.pixelLightCount}, renderScale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale}, shadowDistance {savedShadowDistance} -> {QualitySettings.shadowDistance}, eye texture {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight}");
 			}
 			else if (applied)
 			{
 				QualitySettings.antiAliasing = savedAntiAliasing;
 				QualitySettings.pixelLightCount = savedPixelLightCount;
 				UnityEngine.XR.XRSettings.eyeTextureResolutionScale = savedRenderScale;
+				QualitySettings.shadowDistance = savedShadowDistance;
 				applied = false;
 
 				Utils.Log("VR quality settings restored");
