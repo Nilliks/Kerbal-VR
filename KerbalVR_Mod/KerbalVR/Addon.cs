@@ -102,7 +102,10 @@ namespace KerbalVR
 		public void OnDestroy()
 		{
 			GameEvents.onLevelWasLoaded.Remove(OnLevelWasLoaded);
-			PSystemManager.Instance.OnPSystemReady.Remove(OnPSystemReady);
+			if (PSystemManager.Instance != null)
+			{
+				PSystemManager.Instance.OnPSystemReady.Remove(OnPSystemReady);
+			}
 		}
 
 		public void OnLevelWasLoaded(GameScenes gameScene)
