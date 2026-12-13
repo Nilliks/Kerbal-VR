@@ -182,7 +182,9 @@ namespace KerbalVR
 				{
 					onGround = OnTheGround();
 					// taller eyes only on the ground; off it the extra height fades out before the anchor is let go
-					float targetHeight = onGround ? vrEvaExtraHeight : 0.0f;
+					// a jump or a small drop is off the ground for a moment: keep the height through those
+					if (onGround) m_lastGroundTime = Time.unscaledTime;
+					float targetHeight = (onGround || Time.unscaledTime - m_lastGroundTime < 2.0f) ? vrEvaExtraHeight : 0.0f;
 					if (Time.frameCount != m_heightFrame)
 					{
 						m_heightFrame = Time.frameCount;
@@ -215,6 +217,7 @@ namespace KerbalVR
 		}
 
 		int m_heightFrame;
+		float m_lastGroundTime = -100.0f;
 
 		void ReleaseEyeAnchor()
 		{
