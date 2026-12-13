@@ -366,7 +366,14 @@ namespace KerbalVR
 				throw new MissingReferenceException($"Could not load prefab: {prefabName}");
 			}
 			profileObject = Instantiate(prefab, Vector3.zero, Quaternion.identity, handObject.transform);
-			profileObject.transform.localScale = Vector3.one * profile.scale;
+			profileObject.transform.localScale = Vector3.one * profile.scale * VrScale.vrHandScale;
+		}
+
+		/// <summary>Applies the hand size setting to the current hand models.</summary>
+		public void ApplyHandScale()
+		{
+			if (IVAObject != null && IVAProfile != null) IVAObject.transform.localScale = Vector3.one * IVAProfile.scale * VrScale.vrHandScale;
+			if (EVAObject != null && EVAProfile != null) EVAObject.transform.localScale = Vector3.one * EVAProfile.scale * VrScale.vrHandScale;
 		}
 
 		public void Attach(Transform parent)

@@ -81,6 +81,7 @@ namespace KerbalVR
 				Step("RealWindows stereo", () => RealWindowsStereo.OnVrChanged(running));
 				if (running) VrAudio.ScheduleReset();
 			}
+			Step("World and hand scale", VrScale.Apply);
 			Step("RealWindows", () => RealWindows(running && (vrDisableRealWindows || RealWindowsStereo.Failed)));
 			Step("TUFX", () => Tufx(running && vrDisableTufx));
 			Step("Scatterer godrays", () => Godrays(running && vrDisableGodrays));

@@ -217,6 +217,7 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(FlightCamera.fetch.transform, false);
 			KerbalVR.InteractionSystem.Instance.transform.localPosition = Vector3.zero;
 			KerbalVR.InteractionSystem.Instance.transform.localRotation = Quaternion.identity;
+			VrScale.Apply();
 		}
 
 		internal void FixInternalCamera()
@@ -237,6 +238,7 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(InternalCamera.Instance.transform.parent, false);
 			KerbalVR.InteractionSystem.Instance.transform.localPosition = Vector3.zero;
 			KerbalVR.InteractionSystem.Instance.transform.localRotation = Quaternion.identity;
+			VrScale.Apply();
 		}
 
 		static readonly string[] ArmBones = { "bn_l_arm01", "bn_r_arm01" };
@@ -336,6 +338,7 @@ namespace KerbalVR
 				SetArmBoneScale(m_lastKerbal.transform, Vector3.zero);
 				m_lastKerbal.headTransform.gameObject.SetActive(false);
 				UpdateBodyVisibility();
+				VrScale.Apply();
 			}
 		}
 

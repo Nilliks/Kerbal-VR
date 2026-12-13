@@ -183,6 +183,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrTargetFps), ref vrTargetFps);
 			node.TryGetValue(nameof(vrMinRenderScale), ref vrMinRenderScale);
 			VrModSwitches.Load(node);
+			VrScale.Load(node);
 		}
 
 		public static void SetVrRunning(bool running)

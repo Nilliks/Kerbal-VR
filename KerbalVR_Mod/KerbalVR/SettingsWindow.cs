@@ -261,6 +261,24 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"World size: {Mathf.RoundToInt(VrScale.vrWorldScale * 100)}%  (higher makes everything look bigger)");
+			float worldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrWorldScale, VrScale.MinWorldScale, VrScale.MaxWorldScale) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(worldScale, VrScale.vrWorldScale))
+			{
+				VrScale.vrWorldScale = worldScale;
+				VrScale.Apply();
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Hand size: {Mathf.RoundToInt(VrScale.vrHandScale * 100)}%");
+			float handScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrHandScale, VrScale.MinHandScale, VrScale.MaxHandScale) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(handScale, VrScale.vrHandScale))
+			{
+				VrScale.vrHandScale = handScale;
+				VrScale.Apply();
+				MarkDirty();
+			}
+
 			if (m_handProfileNames == null)
 			{
 				var names = new List<string>();
@@ -373,6 +391,8 @@ namespace KerbalVR
 				};
 
 				values[nameof(FirstPersonKerbalAddon.hideIvaBody)] = Format(FirstPersonKerbalAddon.hideIvaBody);
+				values[nameof(VrScale.vrWorldScale)] = VrScale.vrWorldScale.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(VrScale.vrHandScale)] = VrScale.vrHandScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values["iva"] = HandProfileManager.Instance.ivaProfile;
 				values["eva"] = HandProfileManager.Instance.evaProfile;
 
