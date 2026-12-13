@@ -16,24 +16,36 @@ namespace KerbalVR
 		static KeyBinding m_vrToggle = new KeyBinding(KeyCode.V);
 		static public Vector3 kerbalEyePosition = new Vector3(0, 0.7f, 0);
 
+		internal static FirstPersonKerbalAddon Instance { get; private set; }
+
 		public void Awake()
 		{
 			Utils.Log("Addon Awake");
 			DontDestroyOnLoad(this);
 
+			Instance = this;
+
 			if (XRSettings.enabled)
 			{
-				InitVR();
-				ApplyPatches();
+				// SteamVR was already up when the game booted, so set everything up right away.
+				Core.PreInitVR();
+				Core.InitVRRuntime();
+
+				// for whatever reason, enabling VR mode during loading makes it super slow (vsync maybe?)
+				XRSettings.enabled = false;
+
+				if (Core.IsVrEnabled)
+				{
+					ApplyPatches();
+				}
 			}
-			else if (CanStartVRLater())
+			else if (Core.IsVrInstalled())
 			{
-				// SteamVR (or the headset) wasn't ready when the game booted.  Rather than requiring a restart,
-				// keep trying to bring the VR device up for as long as the game is on the loading screen.
-				// Some of the patches affect part and prop loading, so they need to be in place right away.
-				Utils.Log("VR was not active at startup; will keep trying to start it until loading finishes");
+				// Unity VR is installed but nothing is running yet.  Set up everything that doesn't need SteamVR;
+				// SteamVR itself is only started the first time the player asks for VR mode.
+				Utils.Log("VR is installed but not started; it will start the first time VR mode is toggled on");
+				Core.PreInitVR();
 				ApplyPatches();
-				StartCoroutine(WaitForVR());
 			}
 			else
 			{
@@ -55,85 +67,16 @@ namespace KerbalVR
 			if (settingsNode != null)
 			{
 				settingsNode.config.TryGetValue(nameof(kerbalEyePosition), ref kerbalEyePosition);
+				settingsNode.config.TryGetValue(nameof(Core.requireHeadsetPresent), ref Core.requireHeadsetPresent);
 				settingsNode.config.TryGetEnum<KeyCode>("toggleKey", ref toggleKey, toggleKey);
 			}
 
 			m_vrToggle = new KeyBinding(toggleKey);
 		}
 
-		const string OpenVRDeviceName = "OpenVR";
-		const string HarmonyId = "KerbalVR";
-		const float VRRetryIntervalSeconds = 5.0f;
-
-		private static void InitVR()
-		{
-			Core.InitSteamVRInput();
-			SteamVR.Initialize();
-			HardwareUtils.Init();
-
-			// for whatever reason, enabling VR mode during loading makes it super slow (vsync maybe?)
-			XRSettings.enabled = false;
-		}
-
-		// True if Unity VR is installed (vrinstaller was run) and the player didn't explicitly ask for a non-VR session
-		private static bool CanStartVRLater()
-		{
-			if (!XRSettings.supportedDevices.Any(device => string.Equals(device, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase)))
-			{
-				return false;
-			}
-
-			string[] args = Environment.GetCommandLineArgs();
-			for (int i = 0; i < args.Length - 1; i++)
-			{
-				if (string.Equals(args[i], "-vrmode", StringComparison.OrdinalIgnoreCase) &&
-					string.Equals(args[i + 1], "none", StringComparison.OrdinalIgnoreCase))
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
-
-		private IEnumerator WaitForVR()
-		{
-			// Everything else in the mod sets itself up when loading finishes, based on whether VR is enabled at that point.
-			// So the VR device has until the end of the loading screen to show up.
-			while (HighLogic.LoadedScene == GameScenes.LOADING)
-			{
-				XRSettings.LoadDeviceByName(OpenVRDeviceName);
-
-				// the device is loaded at the start of the next frame
-				yield return null;
-				yield return null;
-
-				if (string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
-				{
-					XRSettings.enabled = true;
-					yield return null;
-
-					if (XRSettings.enabled)
-					{
-						Utils.Log("VR device started during loading");
-						InitVR();
-						break;
-					}
-				}
-
-				yield return new WaitForSecondsRealtime(VRRetryIntervalSeconds);
-			}
-
-			if (!Core.IsVrEnabled)
-			{
-				Utils.Log("VR did not start before loading finished; continuing without VR");
-				new Harmony(HarmonyId).UnpatchAll(HarmonyId);
-			}
-		}
-
 		private static void ApplyPatches()
 		{
-			var harmony = new Harmony(HarmonyId);
+			var harmony = new Harmony("KerbalVR");
 			harmony.PatchAll(Assembly.GetExecutingAssembly());
 			CameraFOVPatch.PatchAll(harmony);
 		}

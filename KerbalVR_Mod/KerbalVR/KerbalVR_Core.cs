@@ -1,4 +1,4 @@
-using KSP.UI;
+﻿using KSP.UI;
 using System;
 using System.Collections;
 using System.Runtime.InteropServices;
@@ -45,37 +45,185 @@ namespace KerbalVR
 			var uiSystem = new GameObject("VRUISystem").AddComponent<UISystem>();
 		}
 
-		public static void InitSteamVRInput()
-		{
-			// a little hacky, but this function only gets called if we WANT VR to be enabled anyway
-			IsVrEnabled = true;
+		/// <summary>
+		/// Whether SteamVR itself has been started and initialized.  When the game is launched without SteamVR running,
+		/// this stays false until the player first toggles VR mode on.
+		/// </summary>
+		public static bool IsVrInitialized { get; private set; }
 
-			// initialize SteamVR input
+		/// <summary>
+		/// If true, don't try to start SteamVR unless it reports that a headset is connected.  Starting SteamVR
+		/// without a headset makes it show errors.  Can be turned off in settings.cfg if the check is wrong for some hardware.
+		/// </summary>
+		public static bool requireHeadsetPresent = true;
+
+		const string OpenVRDeviceName = "OpenVR";
+		const float HeadsetWaitSeconds = 120.0f;
+		private static bool isStartingVr;
+
+		/// <summary>
+		/// True if vrinstaller has been run, i.e. Unity is able to load the OpenVR device.
+		/// </summary>
+		public static bool IsVrInstalled()
+		{
+			foreach (string device in XRSettings.supportedDevices)
+			{
+				if (string.Equals(device, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Sets up everything that does not need SteamVR to be running.  After this the input actions exist
+		/// (and report default values) so the rest of the mod can hook itself up as usual.
+		/// </summary>
+		public static void PreInitVR()
+		{
+			IsVrEnabled = true;
 			SteamVR_Actions.PreInitialize();
-			SteamVR_Input.IdentifyActionsFile();
+		}
+
+		/// <summary>
+		/// Connects to the SteamVR runtime.  Unity's OpenVR device must already be loaded and enabled.
+		/// </summary>
+		public static bool InitVRRuntime()
+		{
 			try
 			{
+				SteamVR_Input.IdentifyActionsFile();
 				SteamVR_Input.Initialize();
+
+				// Components created before SteamVR was up may have asked for it already and failed, which makes the
+				// SteamVR plugin disable itself.  Setting this turns it back on and initializes it.
+				SteamVR.enabled = true;
+
+				if (SteamVR.instance == null)
+				{
+					throw new Exception($"SteamVR failed to initialize.  SteamVR.InitializedState: {SteamVR.initializedState}");
+				}
+
+				HardwareUtils.Init();
 			}
 			catch (Exception e)
 			{
-				Utils.LogError($"SteamVR_Input.Initialize failed.  SteamVR.InitializedState: {SteamVR.initializedState}");
+				Utils.LogError($"VR initialization failed.  SteamVR.InitializedState: {SteamVR.initializedState}");
 				Debug.LogException(e);
-				IsVrEnabled = false;
+
+				if (!isStartingVr)
+				{
+					// failed while the game was booting: behave as if VR wasn't installed
+					IsVrEnabled = false;
+				}
+				return false;
 			}
 
-			if (IsVrEnabled)
+			SetActionSetActive("default", true);
+			//ActivateActionSet("editor");
+			SetActionSetActive("flight", true);
+			//ActivateActionSet("EVA");
+
+			IsVrInitialized = true;
+			return true;
+		}
+
+		private static void ShowMessage(string message, float duration = 8.0f)
+		{
+			Utils.Log(message);
+			if (ScreenMessages.Instance != null)
 			{
-				SetActionSetActive("default", true);
-				//ActivateActionSet("editor");
-				SetActionSetActive("flight", true);
-				//ActivateActionSet("EVA");
+				ScreenMessages.PostScreenMessage("[KerbalVR] " + message, duration, ScreenMessageStyle.UPPER_CENTER);
 			}
+		}
+
+		/// <summary>
+		/// Starts SteamVR on demand, the first time VR mode is requested in a session where it wasn't running at boot.
+		/// </summary>
+		private static IEnumerator StartVrDeferred()
+		{
+			isStartingVr = true;
+
+			try
+			{
+				if (requireHeadsetPresent && !OpenVR.IsHmdPresent())
+				{
+					ShowMessage("Waiting for your headset.  Turn it on and connect it to SteamVR (for example, open Steam Link on the headset).", 15.0f);
+
+					float giveUpTime = Time.realtimeSinceStartup + HeadsetWaitSeconds;
+					while (!OpenVR.IsHmdPresent())
+					{
+						if (!vrRunningDesired)
+						{
+							ShowMessage("Cancelled starting VR.");
+							yield break;
+						}
+						if (Time.realtimeSinceStartup > giveUpTime)
+						{
+							ShowMessage("No headset was found.  Connect it and toggle VR again.");
+							vrRunningDesired = false;
+							yield break;
+						}
+						yield return new WaitForSecondsRealtime(1.0f);
+					}
+				}
+
+				ShowMessage("Starting SteamVR...");
+
+				if (!string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
+				{
+					XRSettings.LoadDeviceByName(OpenVRDeviceName);
+
+					// the device is loaded at the start of the next frame
+					yield return null;
+					yield return null;
+				}
+
+				if (!string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
+				{
+					ShowMessage("SteamVR could not be started.  Check that SteamVR is installed and your headset is connected, then toggle VR again.");
+					vrRunningDesired = false;
+					yield break;
+				}
+
+				XRSettings.enabled = true;
+				yield return null;
+
+				if (!XRSettings.enabled || !InitVRRuntime())
+				{
+					XRSettings.enabled = false;
+					ShowMessage("SteamVR started but KerbalVR could not connect to it.  See KSP.log for details.");
+					vrRunningDesired = false;
+					yield break;
+				}
+
+				// SteamVR is up but we haven't switched the game into VR mode yet; UpdateVrRunning does that below
+				XRSettings.enabled = false;
+				SteamVR.settings.trackingSpace = ETrackingUniverseOrigin.TrackingUniverseSeated;
+				SteamVR.settings.lockPhysicsUpdateRateToRenderFrequency = false;
+				InitHeadsetState();
+			}
+			finally
+			{
+				isStartingVr = false;
+			}
+
+			UpdateVrRunning();
 		}
 
 		private static void UpdateVrRunning()
 		{
 			bool running = vrRunningDesired;
+
+			if (IsVrEnabled && running && !IsVrInitialized)
+			{
+				if (!isStartingVr)
+				{
+					FirstPersonKerbalAddon.Instance.StartCoroutine(StartVrDeferred());
+				}
+				return;
+			}
 
 			if (IsVrEnabled && running != IsVrRunning)
 			{
@@ -145,10 +293,14 @@ namespace KerbalVR
 			}
 		}
 
+		private static bool headsetStateInitialized;
+
 		internal static void InitHeadsetState()
 		{
-			if (IsVrEnabled)
+			// the headset action can only be read once SteamVR is running; when VR is started on demand this is called again then
+			if (IsVrEnabled && IsVrInitialized && !headsetStateInitialized)
 			{
+				headsetStateInitialized = true;
 				headsetOnAction = SteamVR_Input.GetBooleanAction("HeadsetOnHead");
 				headsetOnAction.onChange += OnChangeHeadsetOnAction;
 				isHeadsetOn = headsetOnAction.GetState(SteamVR_Input_Sources.Head) || !headsetOnAction.activeBinding; // for some reason activeBinding is false at startup
