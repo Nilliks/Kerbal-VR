@@ -24,9 +24,19 @@ namespace KerbalVR
 		ApplicationLauncherButton m_button;
 		bool m_visible;
 		bool m_dirty;
-		Rect m_windowRect = new Rect(300, 120, 380, 10);
+		Rect m_windowRect = new Rect(300, 80, 460, 10);
 		int m_windowId;
 		string m_status = string.Empty;
+		Vector2 m_scroll;
+		bool m_layoutVrRunning;
+		bool m_layoutShowFps;
+		bool m_layoutAuto;
+		float m_pendingScatterRange = -1;
+
+		static readonly int[] cloudChoices = { -1, 6, 8, 9 };
+		static readonly string[] cloudLabels = { "Same as 2D", "Normal", "Lower", "Lowest" };
+		static readonly float[] tessellationChoices = { -1, 32, 16, 8, 1 };
+		static readonly string[] tessellationLabels = { "Same as 2D", "32", "16", "8", "Off" };
 
 		void Awake()
 		{
@@ -86,11 +96,20 @@ namespace KerbalVR
 
 		void DrawWindow(int id)
 		{
+			// IMGUI needs the same set of controls in the layout pass and the event passes that follow it,
+			// so anything that decides which controls exist is only sampled during layout
+			if (Event.current.type == EventType.Layout)
+			{
+				m_layoutVrRunning = Core.IsVrRunning;
+				m_layoutShowFps = Core.IsVrRunning && VrQuality.MeasuredFps > 0;
+				m_layoutAuto = VrQuality.vrAutoResolution;
+			}
+
 			GUILayout.BeginVertical();
 
 			string state = Core.IsVrRunning ? "running" : (Core.IsVrInitialized ? "off" : "not started");
 			GUILayout.Label($"VR is {state}.");
-			if (Core.IsVrRunning)
+			if (m_layoutVrRunning)
 			{
 				GUILayout.Label($"Eye picture: {XRSettings.eyeTextureWidth} x {XRSettings.eyeTextureHeight} per eye");
 			}
@@ -99,16 +118,17 @@ namespace KerbalVR
 			{
 				Core.SetVrRunningDesired(!Core.IsVrRunning);
 			}
-			if (Core.IsVrRunning && GUILayout.Button("Recentre view"))
+			if (m_layoutVrRunning && GUILayout.Button("Recentre view"))
 			{
 				Core.ResetVRPosition();
 			}
 
-			GUILayout.Space(8);
+			m_scroll = GUILayout.BeginScrollView(m_scroll, GUILayout.Height(Mathf.Min(520, Screen.height * 0.6f)));
+
 			GUILayout.Label("<b>Used only while VR is on</b>");
 
 			// resolution scale
-			if (Core.IsVrRunning && VrQuality.MeasuredFps > 0)
+			if (m_layoutShowFps)
 			{
 				GUILayout.Label($"Frame rate: {VrQuality.MeasuredFps:0} fps");
 			}
@@ -133,7 +153,7 @@ namespace KerbalVR
 				VrQuality.ResetAutoResolution();
 				Changed();
 			}
-			if (VrQuality.vrAutoResolution)
+			if (m_layoutAuto)
 			{
 				GUILayout.Label($"Target frame rate: {VrQuality.vrTargetFps:0} fps");
 				float target = Mathf.Round(GUILayout.HorizontalSlider(VrQuality.vrTargetFps, 30.0f, 90.0f) / 5.0f) * 5.0f;
@@ -181,6 +201,49 @@ namespace KerbalVR
 			}
 
 			GUILayout.Space(8);
+			GUILayout.Label("<b>Other mods, only while VR is on</b>");
+
+			ModToggle(ref VrModSwitches.vrDisableRealWindows, " RealWindows off");
+			ModToggle(ref VrModSwitches.vrDisableTufx, " TUFX post-processing off");
+			ModToggle(ref VrModSwitches.vrDisableGodrays, " Scatterer cloud godrays off");
+			ModToggle(ref VrModSwitches.vrDisableSunflare, " Scatterer sunflare off");
+			ModToggle(ref VrModSwitches.vrLowOcean, " Scatterer ocean at low quality (short pause when switching)");
+			ModToggle(ref VrModSwitches.vrDisableSSR, " Deferred screen-space reflections off");
+			ModToggle(ref VrModSwitches.vrDisableReflectionUpdates, " Freeze reflections on shiny parts");
+			ModToggle(ref VrModSwitches.vrDisableParallaxScaledShadows, " Parallax shadows on planets seen from orbit off");
+
+			GUILayout.Label("Cloud detail (EVE volumetric clouds):");
+			int cloudIndex = Mathf.Max(0, Array.IndexOf(cloudChoices, VrModSwitches.vrCloudUpscaling));
+			int newCloudIndex = GUILayout.Toolbar(cloudIndex, cloudLabels);
+			if (newCloudIndex != cloudIndex)
+			{
+				VrModSwitches.vrCloudUpscaling = cloudChoices[newCloudIndex];
+				Changed();
+			}
+
+			GUILayout.Label("Parallax terrain detail (tessellation):");
+			int tessIndex = Mathf.Max(0, Array.IndexOf(tessellationChoices, VrModSwitches.vrParallaxMaxTessellation));
+			int newTessIndex = GUILayout.Toolbar(tessIndex, tessellationLabels);
+			if (newTessIndex != tessIndex)
+			{
+				VrModSwitches.vrParallaxMaxTessellation = tessellationChoices[newTessIndex];
+				Changed();
+			}
+
+			GUILayout.Label($"Parallax grass and rock distance: {Mathf.RoundToInt(VrModSwitches.vrParallaxScatterRange * 100)}%  (pauses to rebuild terrain; press Apply)");
+			m_pendingScatterRange = Mathf.Round(GUILayout.HorizontalSlider(m_pendingScatterRange < 0 ? VrModSwitches.vrParallaxScatterRange : m_pendingScatterRange, 0.25f, 1.0f) * 20.0f) / 20.0f;
+			bool scatterChanged = !Mathf.Approximately(m_pendingScatterRange, VrModSwitches.vrParallaxScatterRange);
+			GUI.enabled = scatterChanged;
+			bool applyScatter = GUILayout.Button($"Apply {Mathf.RoundToInt(m_pendingScatterRange * 100)}%");
+			GUI.enabled = true;
+			if (applyScatter && scatterChanged)
+			{
+				VrModSwitches.vrParallaxScatterRange = m_pendingScatterRange;
+				Changed();
+			}
+
+			GUILayout.EndScrollView();
+
 			if (!string.IsNullOrEmpty(m_status)) GUILayout.Label(m_status);
 
 			GUILayout.BeginHorizontal();
@@ -197,6 +260,16 @@ namespace KerbalVR
 			GUI.DragWindow();
 		}
 
+		void ModToggle(ref bool value, string label)
+		{
+			bool newValue = GUILayout.Toggle(value, label);
+			if (newValue != value)
+			{
+				value = newValue;
+				Changed();
+			}
+		}
+
 		void Changed()
 		{
 			m_dirty = true;
@@ -206,6 +279,8 @@ namespace KerbalVR
 				VrQuality.SetVrRunning(true);
 			}
 		}
+
+		static string Format(bool value) => value ? "True" : "False";
 
 		void SaveIfDirty(bool force = false)
 		{
@@ -222,7 +297,15 @@ namespace KerbalVR
 					{ nameof(VrQuality.vrAutoResolution), VrQuality.vrAutoResolution ? "True" : "False" },
 					{ nameof(VrQuality.vrTargetFps), VrQuality.vrTargetFps.ToString("0", CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrMinRenderScale), VrQuality.vrMinRenderScale.ToString("0.##", CultureInfo.InvariantCulture) },
+					{ nameof(VrModSwitches.vrCloudUpscaling), VrModSwitches.vrCloudUpscaling.ToString(CultureInfo.InvariantCulture) },
+					{ nameof(VrModSwitches.vrParallaxMaxTessellation), VrModSwitches.vrParallaxMaxTessellation.ToString("0.##", CultureInfo.InvariantCulture) },
+					{ nameof(VrModSwitches.vrParallaxScatterRange), VrModSwitches.vrParallaxScatterRange.ToString("0.##", CultureInfo.InvariantCulture) },
 				};
+
+				foreach (string name in VrModSwitches.boolSettingNames)
+				{
+					values[name] = Format((bool)typeof(VrModSwitches).GetField(name).GetValue(null));
+				}
 
 				string path = Path.Combine(KSPUtil.ApplicationRootPath, SettingsRelativePath);
 				var lines = new List<string>(File.ReadAllLines(path));

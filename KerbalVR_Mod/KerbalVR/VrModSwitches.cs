@@ -1,0 +1,487 @@
+using HarmonyLib;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+
+namespace KerbalVR
+{
+	/// <summary>
+	/// Lowers the cost of other visual mods while VR is running, and puts everything back when it stops.
+	/// Everything here goes through reflection (none of the mods are required) and every step is isolated,
+	/// so that a mod changing its internals can only break its own switch.
+	/// </summary>
+	static class VrModSwitches
+	{
+		// --- settings (KerbalVRConfig node in settings.cfg) ---
+		public static bool vrDisableRealWindows = true;
+		public static bool vrDisableTufx = false;
+		public static bool vrDisableGodrays = true;
+		public static bool vrDisableSunflare = true;
+		public static bool vrLowOcean = false;
+		public static bool vrDisableReflectionUpdates = true;
+		public static bool vrDisableSSR = true;
+		public static int vrCloudUpscaling = -1;           // -1: same as outside VR; otherwise index into EVE's TemporalUpscaling (6 = x9, 8 = x16, 9 = x32)
+		public static float vrParallaxMaxTessellation = -1; // -1: same as outside VR
+		public static float vrParallaxScatterRange = 1.0f;  // multiplier on top of the normal range; 1: unchanged
+		public static bool vrDisableParallaxScaledShadows = false;
+
+		public static readonly string[] boolSettingNames =
+		{
+			nameof(vrDisableRealWindows), nameof(vrDisableTufx), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
+			nameof(vrDisableReflectionUpdates), nameof(vrDisableSSR), nameof(vrDisableParallaxScaledShadows),
+		};
+
+		public static void Load(ConfigNode node)
+		{
+			foreach (string name in boolSettingNames)
+			{
+				FieldInfo field = typeof(VrModSwitches).GetField(name);
+				bool value = (bool)field.GetValue(null);
+				if (node.TryGetValue(name, ref value)) field.SetValue(null, value);
+			}
+			node.TryGetValue(nameof(vrCloudUpscaling), ref vrCloudUpscaling);
+			node.TryGetValue(nameof(vrParallaxMaxTessellation), ref vrParallaxMaxTessellation);
+			node.TryGetValue(nameof(vrParallaxScatterRange), ref vrParallaxScatterRange);
+		}
+
+		// --- state ---
+		static bool vrOn;
+		static bool rebuiltForStereo;
+
+		static bool realWindowsOff;
+		static object realWindowsSavedStartEnabled;
+		static bool tufxOff;
+		static bool godraysOff;
+		static bool sunflareOff;
+		static bool oceanLow;
+		static bool reflectionsOff;
+		static bool ssrOff;
+		static object cloudSavedUpscaling;
+		static bool cloudUpscalingChanged;
+		static object parallaxSavedTessellation;
+		static object parallaxSavedScatterRange;
+		static bool parallaxScaledShadowsOff;
+
+		/// <summary>
+		/// Called when VR starts or stops, and again whenever the settings change or a scene has loaded while VR is on.
+		/// Every step looks at the current state, so calling this repeatedly is fine.
+		/// </summary>
+		public static void Apply(bool running)
+		{
+			bool changed = running != vrOn;
+			vrOn = running;
+
+			Step("RealWindows", () => RealWindows(running && vrDisableRealWindows));
+			Step("TUFX", () => Tufx(running && vrDisableTufx));
+			Step("Scatterer godrays", () => Godrays(running && vrDisableGodrays));
+			Step("Scatterer sunflare", () => Sunflare(running && vrDisableSunflare));
+			Step("Scatterer ocean", () => Ocean(running && vrLowOcean));
+			Step("Reflection probe", () => ReflectionProbe(running && vrDisableReflectionUpdates));
+			Step("Deferred SSR", () => DeferredSSR(running && vrDisableSSR));
+			Step("Parallax", () => Parallax(running));
+			Step("EVE clouds", () => Clouds(running, changed));
+
+			if (running && changed && !rebuiltForStereo)
+			{
+				// Scatterer decides whether to create its right-eye resources when each planet is set up.  If that happened
+				// before the VR device was loaded (VR was started on demand) they are missing, so rebuild them once.
+				rebuiltForStereo = true;
+				Step("Scatterer stereo rebuild", ScattererRebuildBodies);
+
+				// the rebuilt planets come back with everything switched on, so go over them again once they exist
+				VrQuality.ReapplySoon();
+			}
+		}
+
+		/// <summary>
+		/// Things that are rebuilt by their own mods on a scene change come back in their normal state.
+		/// </summary>
+		public static void OnSceneLoaded()
+		{
+			oceanLow = false;
+			parallaxScaledShadowsOff = false;
+		}
+
+		static void Step(string name, Action action)
+		{
+			try
+			{
+				action();
+			}
+			catch (Exception e)
+			{
+				Utils.LogError($"VR switch for {name} failed: {e}");
+			}
+		}
+
+		static Type FindType(string name)
+		{
+			return AccessTools.TypeByName(name);
+		}
+
+		static void SetBehavioursEnabled(Type type, bool enabled)
+		{
+			foreach (UnityEngine.Object obj in Resources.FindObjectsOfTypeAll(type))
+			{
+				if (obj is Behaviour behaviour && behaviour.gameObject.scene.IsValid())
+				{
+					behaviour.enabled = enabled;
+				}
+			}
+		}
+
+		// ---------------- RealWindows ----------------
+
+		static void RealWindows(bool off)
+		{
+			Type settingsType = FindType("RealWindows.RWSettings");
+			Type flightType = FindType("RealWindows.RealWindowsFlight");
+			if (settingsType == null || flightType == null) return;
+
+			Traverse startEnabled = Traverse.Create(settingsType).Field("startEnabled");
+
+			if (off)
+			{
+				if (!realWindowsOff)
+				{
+					realWindowsSavedStartEnabled = startEnabled.GetValue();
+					realWindowsOff = true;
+				}
+				startEnabled.SetValue(false);
+
+				UnityEngine.Object instance = UnityEngine.Object.FindObjectOfType(flightType);
+				if (instance != null)
+				{
+					Traverse flight = Traverse.Create(instance);
+					if (flight.Field("ok").GetValue<bool>() && flight.Field("pipeline").GetValue() != null && flight.Field("switchedOn").GetValue<bool>())
+					{
+						flight.Field("switchedOn").SetValue(false);
+						flight.Method("SwitchOff").GetValue();
+						Utils.Log("RealWindows switched off for VR");
+					}
+				}
+			}
+			else if (realWindowsOff)
+			{
+				realWindowsOff = false;
+				startEnabled.SetValue(realWindowsSavedStartEnabled);
+
+				UnityEngine.Object instance = UnityEngine.Object.FindObjectOfType(flightType);
+				if (instance != null && realWindowsSavedStartEnabled is bool wasEnabled && wasEnabled)
+				{
+					Traverse.Create(instance).Field("switchedOn").SetValue(true);
+					Utils.Log("RealWindows switched back on");
+				}
+			}
+		}
+
+		// ---------------- TUFX ----------------
+
+		static void Tufx(bool off)
+		{
+			if (off == tufxOff && !off) return;
+
+			Type layerType = FindType("UnityEngine.Rendering.PostProcessing.PostProcessLayer");
+			if (layerType == null) return;
+
+			if (off)
+			{
+				tufxOff = true;
+				SetBehavioursEnabled(layerType, false);
+			}
+			else
+			{
+				tufxOff = false;
+				SetBehavioursEnabled(layerType, true);
+
+				Type loaderType = FindType("TUFX.TexturesUnlimitedFXLoader");
+				object loader = loaderType == null ? null : Traverse.Create(loaderType).Field("INSTANCE").GetValue();
+				if (loader != null)
+				{
+					Traverse.Create(loader).Method("RefreshCameras").GetValue();
+				}
+				Utils.Log("TUFX switched back on");
+			}
+		}
+
+		// ---------------- Scatterer ----------------
+
+		static object ScattererInstance()
+		{
+			Type type = FindType("Scatterer.Scatterer");
+			if (type == null) return null;
+			object instance = Traverse.Create(type).Property("Instance").GetValue();
+			if (instance is UnityEngine.Object unityObject && unityObject == null) return null;
+			return instance;
+		}
+
+		static void Godrays(bool off)
+		{
+			if (off == godraysOff && !off) return;
+
+			Type type = FindType("Scatterer.RaymarchedGodraysRenderer");
+			if (type == null) return;
+
+			godraysOff = off;
+			SetBehavioursEnabled(type, !off);
+			if (off)
+			{
+				Shader.SetGlobalTexture("_godrayDepthTexture", Texture2D.blackTexture);
+			}
+		}
+
+		static void Sunflare(bool off)
+		{
+			if (off == sunflareOff && !off) return;
+
+			object scatterer = ScattererInstance();
+			if (scatterer == null) return;
+
+			object manager = Traverse.Create(scatterer).Field("sunflareManager").GetValue();
+			if (manager == null) return;
+
+			if (!(Traverse.Create(manager).Field("scattererSunFlares").GetValue() is IDictionary flares)) return;
+
+			sunflareOff = off;
+			foreach (object flare in flares.Values)
+			{
+				if (flare == null) continue;
+				var gameObject = Traverse.Create(flare).Field("sunflareGameObject").GetValue() as GameObject;
+				if (gameObject != null) gameObject.SetActive(!off);
+			}
+		}
+
+		static readonly string[] oceanBoolFields = { "oceanCaustics", "oceanLightRays", "oceanFoam" };
+
+		static void Ocean(bool low)
+		{
+			if (low == oceanLow) return;
+
+			object scatterer = ScattererInstance();
+			if (scatterer == null) return;
+
+			object settings = Traverse.Create(scatterer).Field("mainSettings").GetValue();
+			if (settings == null) return;
+			if (!Traverse.Create(settings).Field("useOceanShaders").GetValue<bool>()) return;
+
+			oceanLow = low;
+
+			if (low)
+			{
+				// Scatterer writes its settings back to disk when they differ from what it loaded, so only change them
+				// for as long as it takes to rebuild the ocean, then put them straight back.
+				Traverse settingsTraverse = Traverse.Create(settings);
+				var saved = new Dictionary<string, object>();
+				try
+				{
+					foreach (string name in oceanBoolFields)
+					{
+						saved[name] = settingsTraverse.Field(name).GetValue();
+						settingsTraverse.Field(name).SetValue(false);
+					}
+					saved["m_fourierGridSize"] = settingsTraverse.Field("m_fourierGridSize").GetValue();
+					int gridSize = Convert.ToInt32(saved["m_fourierGridSize"]);
+					if (gridSize > 128)
+					{
+						settingsTraverse.Field("m_fourierGridSize").SetValue(Convert.ChangeType(128, saved["m_fourierGridSize"].GetType()));
+					}
+
+					Traverse.Create(scatterer).Method("OnRenderTexturesLost").GetValue();
+				}
+				finally
+				{
+					foreach (var pair in saved)
+					{
+						settingsTraverse.Field(pair.Key).SetValue(pair.Value);
+					}
+				}
+				Utils.Log("Scatterer ocean rebuilt at low quality for VR");
+			}
+			else
+			{
+				Traverse.Create(scatterer).Method("OnRenderTexturesLost").GetValue();
+				Utils.Log("Scatterer ocean rebuilt at normal quality");
+			}
+		}
+
+		static void ScattererRebuildBodies()
+		{
+			object scatterer = ScattererInstance();
+			if (scatterer == null) return;
+
+			Type managerType = FindType("Scatterer.ScattererCelestialBodiesManager");
+			if (managerType == null) return;
+
+			foreach (FieldInfo field in scatterer.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+			{
+				if (!managerType.IsAssignableFrom(field.FieldType)) continue;
+
+				object manager = field.GetValue(scatterer);
+				if (manager == null) continue;
+
+				Traverse.Create(manager).Method("Cleanup").GetValue();
+				Utils.Log("Scatterer planets rebuilt for stereo rendering");
+				return;
+			}
+		}
+
+		// ---------------- stock reflection probe ----------------
+
+		static void ReflectionProbe(bool off)
+		{
+			if (off == reflectionsOff && !off) return;
+			if (FlightCamera.fetch == null) return;
+
+			var probe = Traverse.Create(FlightCamera.fetch).Field("reflectionProbe").GetValue() as Behaviour;
+			if (probe == null) return;
+
+			reflectionsOff = off;
+			probe.enabled = !off;
+		}
+
+		// ---------------- Deferred ----------------
+
+		static void DeferredSSR(bool off)
+		{
+			if (off == ssrOff && !off) return;
+
+			Type type = FindType("Deferred.ScreenSpaceReflections");
+			if (type == null) return;
+
+			ssrOff = off;
+			SetBehavioursEnabled(type, !off);
+			if (off)
+			{
+				Shader.SetGlobalInt("useSSROnCurrentCamera", 0);
+			}
+		}
+
+		// ---------------- Parallax Continued ----------------
+
+		static object GetStructField(object owner, string structName, string fieldName, out object boxedStruct, out FieldInfo structField, out FieldInfo valueField)
+		{
+			structField = AccessTools.Field(owner.GetType(), structName);
+			boxedStruct = structField?.GetValue(owner);
+			valueField = boxedStruct == null ? null : AccessTools.Field(boxedStruct.GetType(), fieldName);
+			return valueField?.GetValue(boxedStruct);
+		}
+
+		static void SetStructField(object owner, object boxedStruct, FieldInfo structField, FieldInfo valueField, object value)
+		{
+			valueField.SetValue(boxedStruct, Convert.ChangeType(value, valueField.FieldType));
+			structField.SetValue(owner, boxedStruct);
+		}
+
+		static void Parallax(bool running)
+		{
+			Type loaderType = FindType("Parallax.ConfigLoader");
+			Type menuType = FindType("Parallax.ToolbarMenu");
+			if (loaderType == null || menuType == null) return;
+
+			object settings = Traverse.Create(loaderType).Field("parallaxGlobalSettings").GetValue();
+			if (settings == null) return;
+
+			// tessellation (cheap to change)
+			{
+				object current = GetStructField(settings, "terrainGlobalSettings", "maxTessellation", out object box, out FieldInfo structField, out FieldInfo valueField);
+				if (current != null)
+				{
+					bool want = running && vrParallaxMaxTessellation > 0;
+					object normal = parallaxSavedTessellation ?? current;
+					float target = want ? Mathf.Min(vrParallaxMaxTessellation, Convert.ToSingle(normal)) : Convert.ToSingle(normal);
+
+					if (want && parallaxSavedTessellation == null) parallaxSavedTessellation = current;
+					if (!want) parallaxSavedTessellation = null;
+
+					if (!Mathf.Approximately(Convert.ToSingle(current), target))
+					{
+						SetStructField(settings, box, structField, valueField, target);
+						Traverse.Create(menuType).Method("UpdateTerrainMaterials").GetValue();
+						Utils.Log($"Parallax max tessellation set to {target}");
+					}
+				}
+			}
+
+			// scatter range (rebuilds the terrain, which causes a hitch)
+			{
+				object current = GetStructField(settings, "scatterGlobalSettings", "rangeMultiplier", out object box, out FieldInfo structField, out FieldInfo valueField);
+				if (current != null)
+				{
+					bool want = running && vrParallaxScatterRange > 0 && vrParallaxScatterRange < 0.999f;
+					object normal = parallaxSavedScatterRange ?? current;
+					float target = want ? Convert.ToSingle(normal) * vrParallaxScatterRange : Convert.ToSingle(normal);
+
+					if (want && parallaxSavedScatterRange == null) parallaxSavedScatterRange = current;
+					if (!want) parallaxSavedScatterRange = null;
+
+					if (!Mathf.Approximately(Convert.ToSingle(current), target))
+					{
+						SetStructField(settings, box, structField, valueField, target);
+						if (HighLogic.LoadedSceneIsFlight && FlightGlobals.currentMainBody != null && FlightGlobals.currentMainBody.pqsController != null)
+						{
+							Traverse.Create(menuType).Method("UpdateScatterSettings").GetValue();
+						}
+						Utils.Log($"Parallax scatter range multiplier set to {target}");
+					}
+				}
+			}
+
+			// scaled space (from orbit) raymarched shadows
+			{
+				bool off = running && vrDisableParallaxScaledShadows;
+				if (off != parallaxScaledShadowsOff)
+				{
+					object enabledInSettings = GetStructField(settings, "scaledGlobalSettings", "scaledSpaceShadows", out _, out _, out _);
+					Type rendererType = FindType("Parallax.Scaled_System.RaymarchedShadowsRenderer");
+					object renderer = rendererType == null ? null : Traverse.Create(rendererType).Property("Instance").GetValue() ?? Traverse.Create(rendererType).Field("Instance").GetValue();
+
+					parallaxScaledShadowsOff = off;
+					if (renderer != null && enabledInSettings is bool enabled && enabled)
+					{
+						Traverse.Create(renderer).Method(off ? "Disable" : "Enable").GetValue();
+					}
+				}
+			}
+		}
+
+		// ---------------- EVE volumetric clouds ----------------
+
+		static void Clouds(bool running, bool vrChanged)
+		{
+			Type qualityType = FindType("Atmosphere.RaymarchedCloudsQualityManager");
+			Type rendererType = FindType("Atmosphere.DeferredRaymarchedVolumetricCloudsRenderer");
+			if (qualityType == null || rendererType == null) return;
+
+			bool needReinit = vrChanged; // its per-eye buffers are only set up for the mode that was active when it initialized
+
+			Traverse upscaling = Traverse.Create(qualityType).Field("temporalUpscaling");
+			object current = upscaling.GetValue();
+			if (current != null)
+			{
+				bool want = running && vrCloudUpscaling >= 0;
+				if (want && !cloudUpscalingChanged)
+				{
+					cloudSavedUpscaling = current;
+					cloudUpscalingChanged = true;
+				}
+
+				object target = want ? Enum.ToObject(current.GetType(), vrCloudUpscaling) : (cloudUpscalingChanged ? cloudSavedUpscaling : current);
+				if (!want) cloudUpscalingChanged = false;
+
+				if (!Equals(current, target))
+				{
+					upscaling.SetValue(target);
+					needReinit = true;
+					Utils.Log($"EVE cloud upscaling set to {target}");
+				}
+			}
+
+			if (needReinit)
+			{
+				Traverse.Create(rendererType).Method("ReinitAll").GetValue();
+			}
+		}
+	}
+}

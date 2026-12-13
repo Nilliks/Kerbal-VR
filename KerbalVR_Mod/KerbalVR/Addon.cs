@@ -103,6 +103,12 @@ namespace KerbalVR
 
 		}
 
+		public void OnApplicationQuit()
+		{
+			// some of the other mods save their settings on exit; make sure they see their normal values
+			VrQuality.SetVrRunning(false);
+		}
+
 		public void OnDestroy()
 		{
 			GameEvents.onLevelWasLoaded.Remove(OnLevelWasLoaded);
@@ -133,10 +139,13 @@ namespace KerbalVR
 
 				KerbalVR.Core.SetVrRunningDesired(Core.IsVrRunning && Scene.SceneSupportsVR(gameScene));
 
+				VrModSwitches.OnSceneLoaded();
+
 				if (Core.IsVrRunning)
 				{
 					// the game re-applies its own graphics settings on scene changes
 					VrQuality.SetVrRunning(true);
+					VrQuality.ReapplySoon();
 				}
 			}
 		}

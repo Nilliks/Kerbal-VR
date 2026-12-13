@@ -81,6 +81,16 @@ namespace KerbalVR
 		static float sampleTime;
 		static int sampleFrames;
 		static float headroomTime;
+		static float reapplyAt = -1;
+
+		/// <summary>
+		/// Other mods set their cameras and effects up during the first moments of a scene, and some reset the
+		/// graphics settings when a scene loads.  Call this after a scene load to apply the VR settings again shortly afterwards.
+		/// </summary>
+		public static void ReapplySoon()
+		{
+			if (applied) reapplyAt = Time.realtimeSinceStartup + 3.0f;
+		}
 
 		/// <summary>The resolution scale currently in use while VR is running.</summary>
 		public static float CurrentRenderScale => vrAutoResolution && autoScale > 0 ? Mathf.Min(autoScale, vrRenderScale) : vrRenderScale;
@@ -100,6 +110,12 @@ namespace KerbalVR
 		public static void Update()
 		{
 			if (!applied) return;
+
+			if (reapplyAt > 0 && Time.realtimeSinceStartup >= reapplyAt)
+			{
+				reapplyAt = -1;
+				SetVrRunning(true);
+			}
 
 			sampleTime += Time.unscaledDeltaTime;
 			sampleFrames++;
@@ -165,6 +181,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrAutoResolution), ref vrAutoResolution);
 			node.TryGetValue(nameof(vrTargetFps), ref vrTargetFps);
 			node.TryGetValue(nameof(vrMinRenderScale), ref vrMinRenderScale);
+			VrModSwitches.Load(node);
 		}
 
 		public static void SetVrRunning(bool running)
@@ -188,6 +205,8 @@ namespace KerbalVR
 				if (vrShadowDistanceScale > 0) QualitySettings.shadowDistance = savedShadowDistance * Mathf.Min(vrShadowDistanceScale, 1.0f);
 
 				Utils.Log($"VR quality applied: antiAliasing {savedAntiAliasing} -> {QualitySettings.antiAliasing}, pixelLightCount {savedPixelLightCount} -> {QualitySettings.pixelLightCount}, renderScale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale}, shadowDistance {savedShadowDistance} -> {QualitySettings.shadowDistance}, eye texture {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight}");
+
+				VrModSwitches.Apply(true);
 			}
 			else if (applied)
 			{
@@ -196,6 +215,9 @@ namespace KerbalVR
 				UnityEngine.XR.XRSettings.eyeTextureResolutionScale = savedRenderScale;
 				QualitySettings.shadowDistance = savedShadowDistance;
 				applied = false;
+				reapplyAt = -1;
+
+				VrModSwitches.Apply(false);
 
 				Utils.Log("VR quality settings restored");
 			}
