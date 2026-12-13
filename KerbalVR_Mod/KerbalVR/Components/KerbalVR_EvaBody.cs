@@ -25,6 +25,8 @@ namespace KerbalVR
 		public static float vrEvaWalkSpeed = 1.0f;   // multipliers on the kerbal's own speeds, first-person VR only
 		public static float vrEvaRunSpeed = 1.0f;
 		public static bool vrEvaNoFalling = true;    // the kerbal doesn't tumble over (ragdoll) from bumps and trips
+		public static float vrEvaExtraHeight = 0.0f; // metres added to your eye height while standing on the ground
+		public const float MaxExtraHeight = 1.5f;
 		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
 
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
@@ -40,6 +42,8 @@ namespace KerbalVR
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
 			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
+			node.TryGetValue(nameof(vrEvaExtraHeight), ref vrEvaExtraHeight);
+			vrEvaExtraHeight = Mathf.Clamp(vrEvaExtraHeight, 0.0f, MaxExtraHeight);
 			node.TryGetValue(nameof(vrEvaWalkSpeed), ref vrEvaWalkSpeed);
 			node.TryGetValue(nameof(vrEvaRunSpeed), ref vrEvaRunSpeed);
 			vrEvaWalkSpeed = Mathf.Clamp(vrEvaWalkSpeed, MinSpeedScale, MaxSpeedScale);
@@ -163,30 +167,65 @@ namespace KerbalVR
 			return false;
 		}
 
+		Vector3 m_eyeAnchorLocalPosition;
+		float m_heightNow; // eased, so stepping on and off the ground doesn't snap the view
+
 		void KeepUpright()
 		{
-			bool turn = m_activeNow && vrEvaKeepUpright && m_eva != null && FlightCamera.fetch != null;
+			bool turn = m_activeNow && (vrEvaKeepUpright || vrEvaExtraHeight > 0.0f || m_heightNow > 0.0f) && m_eva != null && FlightCamera.fetch != null;
 			if (turn)
 			{
 				Transform anchor = FlightCamera.fetch.transform.parent;
-				turn = anchor != null && anchor != m_eva.transform && anchor.parent == m_eva.transform && OnTheGround();
+				bool onGround = false;
+				turn = anchor != null && anchor != m_eva.transform && anchor.parent == m_eva.transform;
 				if (turn)
 				{
-					if (m_eyeAnchor != anchor) ReleaseEyeAnchor();
-					m_eyeAnchor = anchor;
+					onGround = OnTheGround();
+					// taller eyes only on the ground; off it the extra height fades out before the anchor is let go
+					float targetHeight = onGround ? vrEvaExtraHeight : 0.0f;
+					if (Time.frameCount != m_heightFrame)
+					{
+						m_heightFrame = Time.frameCount;
+						m_heightNow = Mathf.MoveTowards(m_heightNow, targetHeight, Time.unscaledDeltaTime * 2.0f);
+					}
+					turn = (onGround && vrEvaKeepUpright) || m_heightNow > 0.0f;
+				}
+				if (turn)
+				{
+					if (m_eyeAnchor != anchor)
+					{
+						ReleaseEyeAnchor();
+						m_eyeAnchor = anchor;
+						m_eyeAnchorLocalPosition = anchor.localPosition;
+					}
 					m_eyeAnchorTurned = true;
 					Vector3 up = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
-					anchor.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
+					if (onGround && vrEvaKeepUpright)
+					{
+						anchor.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
+					}
+					else
+					{
+						anchor.localRotation = Quaternion.identity;
+					}
+					anchor.position = m_eva.transform.TransformPoint(m_eyeAnchorLocalPosition) + up * m_heightNow;
 				}
 			}
 			if (!turn) ReleaseEyeAnchor();
 		}
 
+		int m_heightFrame;
+
 		void ReleaseEyeAnchor()
 		{
-			if (m_eyeAnchorTurned && m_eyeAnchor != null) m_eyeAnchor.localRotation = Quaternion.identity;
+			if (m_eyeAnchorTurned && m_eyeAnchor != null)
+			{
+				m_eyeAnchor.localRotation = Quaternion.identity;
+				m_eyeAnchor.localPosition = m_eyeAnchorLocalPosition;
+			}
 			m_eyeAnchorTurned = false;
 			m_eyeAnchor = null;
+			m_heightNow = 0.0f;
 		}
 
 		void OnCameraPreCull(Camera camera)
