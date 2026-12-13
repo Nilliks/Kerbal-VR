@@ -21,6 +21,11 @@ namespace KerbalVR
 
 		public const float MinHelmetScale = 0.3f, MaxHelmetScale = 1.0f;
 
+		public static bool vrEvaKeepUpright = true;  // don't let the walking and running animation tilt the view
+		public static float vrEvaWalkSpeed = 1.0f;   // multipliers on the kerbal's own speeds, first-person VR only
+		public static float vrEvaRunSpeed = 1.0f;
+		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
+
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
 		static readonly Vector3 HeadCentreFromEyes = new Vector3(0.0f, -0.02f, -0.09f);
 		// the flight camera normally doesn't draw anything this close
@@ -32,6 +37,11 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrRealisticHelmet), ref vrRealisticHelmet);
 			node.TryGetValue(nameof(vrHelmetScale), ref vrHelmetScale);
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
+			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
+			node.TryGetValue(nameof(vrEvaWalkSpeed), ref vrEvaWalkSpeed);
+			node.TryGetValue(nameof(vrEvaRunSpeed), ref vrEvaRunSpeed);
+			vrEvaWalkSpeed = Mathf.Clamp(vrEvaWalkSpeed, MinSpeedScale, MaxSpeedScale);
+			vrEvaRunSpeed = Mathf.Clamp(vrEvaRunSpeed, MinSpeedScale, MaxSpeedScale);
 		}
 
 		KerbalEVA m_eva;
@@ -52,9 +62,78 @@ namespace KerbalVR
 		Camera m_nearClipCamera;
 		float m_savedNearClip;
 
+		// the kerbal's own speeds, as they were before we touched them
+		bool m_speedsSaved, m_speedsChanged;
+		float m_walkSpeed, m_strafeSpeed, m_runSpeed, m_boundSpeed;
+		bool m_uprightHooked;
+		bool m_activeNow;
+
 		void Awake()
 		{
 			m_eva = GetComponent<KerbalEVA>();
+		}
+
+		void OnEnable()
+		{
+			if (!m_uprightHooked)
+			{
+				m_uprightHooked = true;
+				Camera.onPreCull += OnCameraPreCull;
+			}
+		}
+
+		void UpdateSpeeds(bool active)
+		{
+			bool change = active && (!Mathf.Approximately(vrEvaWalkSpeed, 1.0f) || !Mathf.Approximately(vrEvaRunSpeed, 1.0f));
+			if (change)
+			{
+				if (!m_speedsSaved)
+				{
+					m_speedsSaved = true;
+					m_walkSpeed = m_eva.walkSpeed;
+					m_strafeSpeed = m_eva.strafeSpeed;
+					m_runSpeed = m_eva.runSpeed;
+					m_boundSpeed = m_eva.boundSpeed;
+					Utils.Log($"EVA speeds of this kerbal: walk {m_walkSpeed}, strafe {m_strafeSpeed}, run {m_runSpeed}, bound {m_boundSpeed}");
+				}
+				m_eva.walkSpeed = m_walkSpeed * vrEvaWalkSpeed;
+				m_eva.strafeSpeed = m_strafeSpeed * vrEvaWalkSpeed;
+				m_eva.runSpeed = m_runSpeed * vrEvaRunSpeed;
+				m_eva.boundSpeed = m_boundSpeed * vrEvaRunSpeed;
+				m_speedsChanged = true;
+			}
+			else if (m_speedsChanged)
+			{
+				m_speedsChanged = false;
+				m_eva.walkSpeed = m_walkSpeed;
+				m_eva.strafeSpeed = m_strafeSpeed;
+				m_eva.runSpeed = m_runSpeed;
+				m_eva.boundSpeed = m_boundSpeed;
+			}
+		}
+
+		// The first-person camera rides on the kerbal's head, and the walk and run animations lean the head forward.
+		// Take that lean out so that "up" in the headset is the kerbal's own up.  Turning left and right is untouched.
+		void KeepUpright()
+		{
+			if (!m_activeNow || !vrEvaKeepUpright || m_eva == null || FlightCamera.fetch == null) return;
+			Transform rig = FlightCamera.fetch.transform;
+			if (!rig.IsChildOf(m_eva.transform)) return;
+			Vector3 rigUp = rig.up;
+			Vector3 kerbalUp = m_eva.transform.up;
+			if (Vector3.Angle(rigUp, kerbalUp) > 0.05f)
+			{
+				rig.rotation = Quaternion.FromToRotation(rigUp, kerbalUp) * rig.rotation;
+			}
+		}
+
+		void OnCameraPreCull(Camera camera)
+		{
+			// again right before drawing, in case something moved the camera after our LateUpdate
+			if (m_activeNow && FlightCamera.fetch != null && camera == FlightCamera.fetch.mainCamera)
+			{
+				try { KeepUpright(); } catch (Exception) { }
+			}
 		}
 
 		void LateUpdate()
@@ -64,6 +143,10 @@ namespace KerbalVR
 				bool active = Core.IsVrRunning && m_eva != null && Scene.IsFirstPersonEVA() && Scene.GetKerbalEVA() == m_eva;
 				bool hideBody = active && vrHideEvaBody;
 				bool realisticHelmet = active && vrRealisticHelmet && !m_helmetFailed;
+
+				m_activeNow = active;
+				UpdateSpeeds(active);
+				KeepUpright();
 
 				if (!hideBody && !realisticHelmet && m_forcedOff.Count == 0 && m_helmet == null && m_nearClipCamera == null) return;
 
@@ -105,7 +188,19 @@ namespace KerbalVR
 
 		void RefreshRenderers()
 		{
-			m_renderers = GetComponentsInChildren<Renderer>(true);
+			// The VR hands and our own helmet hang off the camera, which is a child of the kerbal in first person:
+			// they are not part of the body and must stay visible.
+			Transform hands = InteractionSystem.Instance != null ? InteractionSystem.Instance.transform : null;
+			var list = new List<Renderer>();
+			foreach (Renderer renderer in GetComponentsInChildren<Renderer>(true))
+			{
+				Transform t = renderer.transform;
+				if (hands != null && t.IsChildOf(hands)) continue;
+				if (m_helmet != null && t.IsChildOf(m_helmet.transform)) continue;
+				if (t.GetComponentInParent<Hand>() != null) continue;
+				list.Add(renderer);
+			}
+			m_renderers = list.ToArray();
 
 			m_helmetRenderers.Clear();
 			Transform helmet = m_eva.helmetTransform;
@@ -239,6 +334,8 @@ namespace KerbalVR
 					mesh = filter != null ? filter.sharedMesh : null;
 				}
 				if (mesh == null) continue; // particles, lines and so on are not part of the helmet shell
+				// the wearer looks at the helmet from the inside, where an ordinary mesh has no surface
+				mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
 
 				var piece = new GameObject(renderer.name);
 				piece.layer = renderer.gameObject.layer;
@@ -277,6 +374,75 @@ namespace KerbalVR
 			Utils.Log($"Headset helmet built from {copied} pieces; kerbal helmet size {bounds.size.x:0.00} x {bounds.size.y:0.00} x {bounds.size.z:0.00} m; layer {m_helmetLayer}; pieces: {names}");
 		}
 
+		static Mesh WithInsideFaces(Mesh source, bool ownsSource)
+		{
+			try
+			{
+				Mesh mesh = ownsSource ? source : Instantiate(source);
+				Vector3[] vertices = mesh.vertices;
+				Vector3[] normals = mesh.normals;
+				int n = vertices.Length;
+				if (n == 0) return source;
+				if (n * 2 > 65000 && mesh.indexFormat == UnityEngine.Rendering.IndexFormat.UInt16)
+				{
+					mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+				}
+
+				var allVertices = new Vector3[n * 2];
+				var allNormals = normals.Length == n ? new Vector3[n * 2] : null;
+				for (int i = 0; i < n; i++)
+				{
+					allVertices[i] = allVertices[i + n] = vertices[i];
+					if (allNormals != null) { allNormals[i] = normals[i]; allNormals[i + n] = -normals[i]; }
+				}
+
+				var uv = new List<Vector2>(); mesh.GetUVs(0, uv);
+				var tangents = mesh.tangents;
+				var colors = mesh.colors32;
+				int subMeshes = mesh.subMeshCount;
+				var triangles = new int[subMeshes][];
+				for (int sub = 0; sub < subMeshes; sub++) triangles[sub] = mesh.GetTriangles(sub);
+
+				mesh.vertices = allVertices;
+				if (allNormals != null) mesh.normals = allNormals;
+				if (uv.Count == n) { uv.AddRange(uv.GetRange(0, n)); mesh.SetUVs(0, uv); }
+				if (tangents.Length == n)
+				{
+					var allTangents = new Vector4[n * 2];
+					for (int i = 0; i < n; i++) { allTangents[i] = allTangents[i + n] = tangents[i]; }
+					mesh.tangents = allTangents;
+				}
+				if (colors.Length == n)
+				{
+					var allColors = new Color32[n * 2];
+					for (int i = 0; i < n; i++) { allColors[i] = allColors[i + n] = colors[i]; }
+					mesh.colors32 = allColors;
+				}
+				mesh.subMeshCount = subMeshes;
+				for (int sub = 0; sub < subMeshes; sub++)
+				{
+					int[] tris = triangles[sub];
+					var both = new int[tris.Length * 2];
+					Array.Copy(tris, both, tris.Length);
+					for (int i = 0; i + 2 < tris.Length; i += 3)
+					{
+						// the same triangle seen from behind
+						both[tris.Length + i] = tris[i] + n;
+						both[tris.Length + i + 1] = tris[i + 2] + n;
+						both[tris.Length + i + 2] = tris[i + 1] + n;
+					}
+					mesh.SetTriangles(both, sub);
+				}
+				mesh.RecalculateBounds();
+				return mesh;
+			}
+			catch (Exception e)
+			{
+				Utils.LogWarning("Headset helmet: could not add inside faces to a piece (" + e.Message + "); it may only be visible from outside");
+				return source;
+			}
+		}
+
 		// ---------------- putting things back ----------------
 
 		void RestoreNearClip()
@@ -295,6 +461,8 @@ namespace KerbalVR
 				if (renderer != null) renderer.forceRenderingOff = false;
 			}
 			m_forcedOff.Clear();
+			m_activeNow = false;
+			if (m_eva != null) UpdateSpeeds(false);
 			RestoreNearClip();
 			if (m_helmet != null) m_helmet.SetActive(false);
 		}
@@ -307,6 +475,7 @@ namespace KerbalVR
 		void OnDestroy()
 		{
 			Restore();
+			if (m_uprightHooked) { m_uprightHooked = false; Camera.onPreCull -= OnCameraPreCull; }
 			if (m_helmet != null) Destroy(m_helmet);
 		}
 	}

@@ -319,6 +319,29 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool keepUpright = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaKeepUpright, " Keep the view upright while walking and running outside");
+			if (keepUpright != KerbalVR_EvaBody.vrEvaKeepUpright)
+			{
+				KerbalVR_EvaBody.vrEvaKeepUpright = keepUpright;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Walking speed outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaWalkSpeed * 100)}%");
+			float walkSpeed = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaWalkSpeed, KerbalVR_EvaBody.MinSpeedScale, KerbalVR_EvaBody.MaxSpeedScale) * 10.0f) / 10.0f;
+			if (!Mathf.Approximately(walkSpeed, KerbalVR_EvaBody.vrEvaWalkSpeed))
+			{
+				KerbalVR_EvaBody.vrEvaWalkSpeed = walkSpeed;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Running speed outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaRunSpeed * 100)}%");
+			float runSpeed = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaRunSpeed, KerbalVR_EvaBody.MinSpeedScale, KerbalVR_EvaBody.MaxSpeedScale) * 10.0f) / 10.0f;
+			if (!Mathf.Approximately(runSpeed, KerbalVR_EvaBody.vrEvaRunSpeed))
+			{
+				KerbalVR_EvaBody.vrEvaRunSpeed = runSpeed;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"World size: {Mathf.RoundToInt(VrScale.vrWorldScale * 100)}%  (higher makes everything look bigger)");
 			float worldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrWorldScale, VrScale.MinWorldScale, VrScale.MaxWorldScale) * 20.0f) / 20.0f;
 			if (!Mathf.Approximately(worldScale, VrScale.vrWorldScale))
@@ -455,6 +478,9 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrHideEvaBody)] = Format(KerbalVR_EvaBody.vrHideEvaBody);
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
+				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values["iva"] = HandProfileManager.Instance.ivaProfile;
 				values["eva"] = HandProfileManager.Instance.evaProfile;
 
