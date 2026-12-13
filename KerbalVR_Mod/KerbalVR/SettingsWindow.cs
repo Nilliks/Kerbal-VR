@@ -37,8 +37,8 @@ namespace KerbalVR
 		bool m_layoutAuto;
 		float m_pendingScatterRange = -1;
 
-		static readonly int[] cloudChoices = { -1, 6, 8, 9 };
-		static readonly string[] cloudLabels = { "Same as 2D", "Normal", "Lower*", "Lowest*" };
+		static readonly int[] cloudChoices = { -1, 0, 6, 8, 9 };
+		static readonly string[] cloudLabels = { "Same as 2D", "No reuse (slow)", "Normal", "Lower*", "Lowest*" };
 		static readonly float[] tessellationChoices = { -1, 32, 16, 8, 1 };
 		static readonly string[] tessellationLabels = { "Same as 2D", "32", "16", "8", "Off" };
 
@@ -254,6 +254,7 @@ namespace KerbalVR
 			ModToggle(ref VrModSwitches.vrDisableSSR, " Deferred screen-space reflections off");
 			ModToggle(ref VrModSwitches.vrDisableReflectionUpdates, " Freeze reflections on shiny parts");
 			ModToggle(ref VrModSwitches.vrDisableParallaxScaledShadows, " Parallax shadows on planets seen from orbit off");
+			ModToggle(ref VrModSwitches.vrDisableEveShadows, " EVE cloud shadows on the ground off (try this for the ghost image)");
 
 			GUILayout.Label("Cloud detail (EVE volumetric clouds):");
 			int cloudIndex = Mathf.Max(0, Array.IndexOf(cloudChoices, VrModSwitches.vrCloudUpscaling));

@@ -136,25 +136,63 @@ namespace KerbalVR
 			}
 		}
 
-		// The first-person camera rides on the kerbal's head, and the walk and run animations lean the head forward.
-		// Take that lean out so that "up" in the headset is the kerbal's own up.  Turning left and right is untouched.
+		// In first person both cameras (the world one and the one that draws the hands and helmet) hang off one anchor
+		// that Through The Eyes fixes to the kerbal's root, not to a bone.  What leans when walking and running is the
+		// root itself: the game pushes the kerbal along and only stands it back up against gravity once per physics
+		// step.  So while the kerbal is on the ground the anchor is turned to stand along gravity instead of along the
+		// kerbal.  Turning left and right is untouched, and so is everything off the ground (jetpack, ladders, seats),
+		// where the kerbal's own attitude is the one the player steers.
+		Transform m_eyeAnchor;
+		bool m_eyeAnchorTurned;
+
+		bool OnTheGround()
+		{
+			KFSMState state = m_eva.fsm != null ? m_eva.fsm.CurrentState : null;
+			if (state == null || m_eva.vessel == null) return false;
+			if (state == m_eva.st_idle_gr || state == m_eva.st_idle_b_gr || state == m_eva.st_heading_acquire ||
+				state == m_eva.st_walk_acd || state == m_eva.st_walk_fps || state == m_eva.st_run_acd || state == m_eva.st_run_fps ||
+				state == m_eva.st_bound_gr_acd || state == m_eva.st_bound_gr_fps || state == m_eva.st_land)
+			{
+				return true;
+			}
+			// knocked over or getting up again, on a surface: the body tumbles but the view stays level
+			if (state == m_eva.st_ragdoll || state == m_eva.st_recover)
+			{
+				return m_eva.vessel.LandedOrSplashed || (m_eva.vessel.heightFromTerrain >= 0.0f && m_eva.vessel.heightFromTerrain < 10.0f);
+			}
+			return false;
+		}
+
 		void KeepUpright()
 		{
-			if (!m_activeNow || !vrEvaKeepUpright || m_eva == null || FlightCamera.fetch == null) return;
-			Transform rig = FlightCamera.fetch.transform;
-			if (!rig.IsChildOf(m_eva.transform)) return;
-			Vector3 rigUp = rig.up;
-			Vector3 kerbalUp = m_eva.transform.up;
-			if (Vector3.Angle(rigUp, kerbalUp) > 0.05f)
+			bool turn = m_activeNow && vrEvaKeepUpright && m_eva != null && FlightCamera.fetch != null;
+			if (turn)
 			{
-				rig.rotation = Quaternion.FromToRotation(rigUp, kerbalUp) * rig.rotation;
+				Transform anchor = FlightCamera.fetch.transform.parent;
+				turn = anchor != null && anchor != m_eva.transform && anchor.parent == m_eva.transform && OnTheGround();
+				if (turn)
+				{
+					if (m_eyeAnchor != anchor) ReleaseEyeAnchor();
+					m_eyeAnchor = anchor;
+					m_eyeAnchorTurned = true;
+					Vector3 up = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
+					anchor.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
+				}
 			}
+			if (!turn) ReleaseEyeAnchor();
+		}
+
+		void ReleaseEyeAnchor()
+		{
+			if (m_eyeAnchorTurned && m_eyeAnchor != null) m_eyeAnchor.localRotation = Quaternion.identity;
+			m_eyeAnchorTurned = false;
+			m_eyeAnchor = null;
 		}
 
 		void OnCameraPreCull(Camera camera)
 		{
-			// again right before drawing, in case something moved the camera after our LateUpdate
-			if (m_activeNow && FlightCamera.fetch != null && camera == FlightCamera.fetch.mainCamera)
+			// again right before each camera draws, in case the kerbal moved after our LateUpdate
+			if (m_activeNow || m_eyeAnchorTurned)
 			{
 				try { KeepUpright(); } catch (Exception) { }
 			}
@@ -360,7 +398,11 @@ namespace KerbalVR
 				}
 				if (mesh == null) continue; // particles, lines and so on are not part of the helmet shell
 				// the wearer looks at the helmet from the inside, where an ordinary mesh has no surface
-				mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
+				// (not the visor: from inside it would lie across the whole view, so it keeps its outside face only)
+				if (renderer.name.IndexOf("visor", StringComparison.OrdinalIgnoreCase) < 0)
+				{
+					mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
+				}
 
 				var piece = new GameObject(renderer.name);
 				piece.layer = renderer.gameObject.layer;
@@ -376,7 +418,8 @@ namespace KerbalVR
 				copy.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 				copy.receiveShadows = renderer.receiveShadows;
 
-				if (haveBounds) bounds.Encapsulate(renderer.bounds); else { bounds = renderer.bounds; haveBounds = true; }
+				// measured on the copy: a skinned renderer's own bounds are only a loose box around its bones
+				if (haveBounds) bounds.Encapsulate(copy.bounds); else { bounds = copy.bounds; haveBounds = true; }
 				copied++;
 				m_helmetLayer = piece.layer;
 				names.Append(renderer.name).Append(renderer is SkinnedMeshRenderer ? " (skinned), " : ", ");
@@ -487,6 +530,7 @@ namespace KerbalVR
 			}
 			m_forcedOff.Clear();
 			m_activeNow = false;
+			ReleaseEyeAnchor();
 			if (m_eva != null) { UpdateSpeeds(false); UpdateNoFalling(false); }
 			RestoreNearClip();
 			if (m_helmet != null) m_helmet.SetActive(false);

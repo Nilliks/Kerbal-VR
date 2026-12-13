@@ -32,11 +32,12 @@ namespace KerbalVR
 		public static float vrParallaxMaxTessellation = -1; // -1: same as outside VR
 		public static float vrParallaxScatterRange = 1.0f;  // multiplier on top of the normal range; 1: unchanged
 		public static bool vrDisableParallaxScaledShadows = false;
+		public static bool vrDisableEveShadows = false;   // EVE's cloud and eclipse shadows on the ground: a suspect for the faint ghost image in VR
 
 		public static readonly string[] boolSettingNames =
 		{
 			nameof(vrDisableRealWindows), nameof(vrRealWindowsStereo), nameof(vrResetAudio), nameof(vrDisableTufx), nameof(vrDisableScattererTaa), nameof(vrDisableTufxTaa), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
-			nameof(vrDisableReflectionUpdates), nameof(vrDisableSSR), nameof(vrDisableParallaxScaledShadows),
+			nameof(vrDisableReflectionUpdates), nameof(vrDisableSSR), nameof(vrDisableParallaxScaledShadows), nameof(vrDisableEveShadows),
 		};
 
 		public static void Load(ConfigNode node)
@@ -97,6 +98,7 @@ namespace KerbalVR
 			Step("Deferred SSR", () => DeferredSSR(running && vrDisableSSR));
 			Step("Parallax", () => Parallax(running));
 			Step("EVE clouds", () => Clouds(running, changed));
+			Step("EVE shadows", () => EveShadows(running && vrDisableEveShadows));
 
 			if (running && changed && !rebuiltForStereo)
 			{
@@ -268,6 +270,8 @@ namespace KerbalVR
 			if (!vrOn) return;
 			Step("TUFX anti-aliasing", () => TufxTaa(vrDisableTufxTaa));
 			Step("Scatterer anti-aliasing", () => ScattererTaa(vrDisableScattererTaa));
+			Step("EVE shadows", () => EveShadows(vrDisableEveShadows));
+			Step("EVE cloud buffers", CloudsFollowEyeSize);
 		}
 
 		// ---------------- Scatterer ----------------
@@ -573,7 +577,46 @@ namespace KerbalVR
 			if (needReinit)
 			{
 				Traverse.Create(rendererType).Method("ReinitAll").GetValue();
+				cloudEyeWidth = UnityEngine.XR.XRSettings.eyeTextureWidth;
+				cloudEyeHeight = UnityEngine.XR.XRSettings.eyeTextureHeight;
 			}
+		}
+
+		static int cloudEyeWidth, cloudEyeHeight;
+
+		// The clouds keep last frame's picture at the size the eye picture had when they were set up, and never resize
+		// it.  The eye picture changes size after VR starts (SteamVR's resolution arrives a few seconds late, and the
+		// resolution settings change it), so set the clouds up again whenever it does.
+		static void CloudsFollowEyeSize()
+		{
+			int width = UnityEngine.XR.XRSettings.eyeTextureWidth, height = UnityEngine.XR.XRSettings.eyeTextureHeight;
+			if (width <= 0 || (width == cloudEyeWidth && height == cloudEyeHeight)) return;
+
+			Type rendererType = FindType("Atmosphere.DeferredRaymarchedVolumetricCloudsRenderer");
+			if (rendererType == null) return;
+			Utils.Log($"EVE clouds set up again for the eye picture size {width}x{height} (was {cloudEyeWidth}x{cloudEyeHeight})");
+			cloudEyeWidth = width;
+			cloudEyeHeight = height;
+			Traverse.Create(rendererType).Method("ReinitAll").GetValue();
+		}
+
+		// ---------------- EVE shadows on the ground ----------------
+
+		static bool eveShadowsOff;
+
+		// EVE draws the shadows of clouds (and eclipses) onto the ground as a full-screen layer on each camera.  It is
+		// only switched off, never changed, and EVE saves nothing about it.  EVE adds one to new cameras, so this is
+		// repeated every few seconds while VR is on.
+		static void EveShadows(bool off)
+		{
+			if (!off && !eveShadowsOff) return;
+			Type type = FindType("Atmosphere.ScreenSpaceShadowsRenderer");
+			if (type == null) return;
+
+			if (off && !eveShadowsOff) Utils.Log("EVE cloud shadows on the ground switched off for VR");
+			if (!off) Utils.Log("EVE cloud shadows on the ground restored");
+			eveShadowsOff = off;
+			SetBehavioursEnabled(type, !off);
 		}
 	}
 }
