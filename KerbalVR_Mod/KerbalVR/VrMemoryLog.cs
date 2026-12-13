@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Profiling;
@@ -18,11 +19,63 @@ namespace KerbalVR
 		class Snapshot
 		{
 			public long workingSet, privateBytes, unityAllocated, unityReserved, monoUsed, monoHeap, graphicsDriver;
+			public long systemFreeRam, systemTotalRam, systemCommitFree, systemCommitLimit;
 			public long renderTextureBytes, textureBytes;
 			public int renderTextureCount, textureCount;
 			// name + size -> (count, bytes)
 			public Dictionary<string, KeyValuePair<int, long>> renderTextures = new Dictionary<string, KeyValuePair<int, long>>();
 			public Dictionary<string, KeyValuePair<int, long>> textures = new Dictionary<string, KeyValuePair<int, long>>();
+		}
+
+		// Mono's Process.PrivateMemorySize64 returns the working set on this runtime, so ask Windows directly
+		[StructLayout(LayoutKind.Sequential)]
+		struct PROCESS_MEMORY_COUNTERS_EX
+		{
+			public uint cb;
+			public uint PageFaultCount;
+			public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		struct MEMORYSTATUSEX
+		{
+			public uint dwLength;
+			public uint dwMemoryLoad;
+			public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+		}
+
+		[DllImport("kernel32.dll")]
+		static extern IntPtr GetCurrentProcess();
+
+		[DllImport("psapi.dll", SetLastError = true)]
+		static extern bool GetProcessMemoryInfo(IntPtr process, out PROCESS_MEMORY_COUNTERS_EX counters, uint size);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+
+		static void ReadWindowsMemory(Snapshot snapshot)
+		{
+			try
+			{
+				if (GetProcessMemoryInfo(GetCurrentProcess(), out PROCESS_MEMORY_COUNTERS_EX counters, (uint)Marshal.SizeOf(typeof(PROCESS_MEMORY_COUNTERS_EX))))
+				{
+					snapshot.workingSet = (long)counters.WorkingSetSize.ToUInt64();
+					snapshot.privateBytes = (long)counters.PrivateUsage.ToUInt64();
+				}
+
+				var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+				if (GlobalMemoryStatusEx(ref status))
+				{
+					snapshot.systemFreeRam = (long)status.ullAvailPhys;
+					snapshot.systemTotalRam = (long)status.ullTotalPhys;
+					snapshot.systemCommitFree = (long)status.ullAvailPageFile;
+					snapshot.systemCommitLimit = (long)status.ullTotalPageFile;
+				}
+			}
+			catch (Exception)
+			{
+				// not Windows, or the call is unavailable: the figures stay at zero
+			}
 		}
 
 		static Snapshot baseline;
@@ -72,11 +125,7 @@ namespace KerbalVR
 		{
 			var snapshot = new Snapshot();
 
-			using (var process = System.Diagnostics.Process.GetCurrentProcess())
-			{
-				snapshot.workingSet = process.WorkingSet64;
-				snapshot.privateBytes = process.PrivateMemorySize64;
-			}
+			ReadWindowsMemory(snapshot);
 			snapshot.unityAllocated = Profiler.GetTotalAllocatedMemoryLong();
 			snapshot.unityReserved = Profiler.GetTotalReservedMemoryLong();
 			snapshot.monoUsed = Profiler.GetMonoUsedSizeLong();
@@ -129,14 +178,16 @@ namespace KerbalVR
 			text.AppendLine($"VR memory, {label}:");
 			if (before == null)
 			{
-				text.AppendLine($"  process working set {MB(now.workingSet)} MB, private {MB(now.privateBytes)} MB");
+				text.AppendLine($"  game: in RAM {MB(now.workingSet)} MB, committed {MB(now.privateBytes)} MB");
+				text.AppendLine($"  whole PC: free RAM {MB(now.systemFreeRam)} of {MB(now.systemTotalRam)} MB, commit free {MB(now.systemCommitFree)} of {MB(now.systemCommitLimit)} MB");
 				text.AppendLine($"  Unity allocated {MB(now.unityAllocated)} MB, reserved {MB(now.unityReserved)} MB, graphics driver {MB(now.graphicsDriver)} MB, Mono {MB(now.monoUsed)} of {MB(now.monoHeap)} MB");
 				text.AppendLine($"  render textures: {now.renderTextureCount}, {MB(now.renderTextureBytes)} MB; other textures: {now.textureCount}, {MB(now.textureBytes)} MB");
 				AppendLargest(text, "largest render textures", now.renderTextures, 15);
 			}
 			else
 			{
-				text.AppendLine($"  process working set {Delta(now.workingSet, before.workingSet)}, private {Delta(now.privateBytes, before.privateBytes)}");
+				text.AppendLine($"  game: in RAM {Delta(now.workingSet, before.workingSet)}, committed {Delta(now.privateBytes, before.privateBytes)}");
+				text.AppendLine($"  whole PC: free RAM {Delta(now.systemFreeRam, before.systemFreeRam)} of {MB(now.systemTotalRam)} MB, commit free {Delta(now.systemCommitFree, before.systemCommitFree)} of {MB(now.systemCommitLimit)} MB");
 				text.AppendLine($"  Unity allocated {Delta(now.unityAllocated, before.unityAllocated)}, reserved {Delta(now.unityReserved, before.unityReserved)}, graphics driver {Delta(now.graphicsDriver, before.graphicsDriver)}, Mono used {Delta(now.monoUsed, before.monoUsed)}, Mono heap {Delta(now.monoHeap, before.monoHeap)}");
 				text.AppendLine($"  render textures: {now.renderTextureCount} ({now.renderTextureCount - before.renderTextureCount:+0;-0;0}), {Delta(now.renderTextureBytes, before.renderTextureBytes)}; other textures: {now.textureCount} ({now.textureCount - before.textureCount:+0;-0;0}), {Delta(now.textureBytes, before.textureBytes)}");
 				AppendChanges(text, "render textures that grew or are new", now.renderTextures, before.renderTextures, 25);

@@ -17,7 +17,7 @@ namespace KerbalVR
 		// --- settings (KerbalVRConfig node in settings.cfg) ---
 		public static bool vrDisableRealWindows = false;
 		public static bool vrRealWindowsStereo = true;      // draw RealWindows once per eye (see RealWindowsStereo)
-		public static bool vrResetAudio = true;             // restart the game's sound output shortly after VR starts
+		public static bool vrResetAudio = false;            // restart the game's sound output shortly after VR starts
 		public static bool vrDisableTufx = false;
 		public static bool vrDisableGodrays = true;
 		public static bool vrDisableSunflare = true;
