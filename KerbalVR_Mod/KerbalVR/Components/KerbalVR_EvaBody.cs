@@ -27,6 +27,7 @@ namespace KerbalVR
 		public static bool vrEvaNoFalling = true;    // the kerbal doesn't tumble over (ragdoll) from bumps and trips
 		public static float vrEvaExtraHeight = 0.0f; // metres added to your eye height while standing on the ground
 		public const float MaxExtraHeight = 1.5f;
+		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
 		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
 
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
@@ -42,6 +43,7 @@ namespace KerbalVR
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
 			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
+			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaExtraHeight), ref vrEvaExtraHeight);
 			vrEvaExtraHeight = Mathf.Clamp(vrEvaExtraHeight, 0.0f, MaxExtraHeight);
 			node.TryGetValue(nameof(vrEvaWalkSpeed), ref vrEvaWalkSpeed);
@@ -172,7 +174,7 @@ namespace KerbalVR
 
 		void KeepUpright()
 		{
-			bool turn = m_activeNow && (vrEvaKeepUpright || vrEvaExtraHeight > 0.0f || m_heightNow > 0.0f) && m_eva != null && FlightCamera.fetch != null;
+			bool turn = m_activeNow && (vrEvaKeepUpright || vrEvaSmoothWalking || vrEvaExtraHeight > 0.0f || m_heightNow > 0.0f) && m_eva != null && FlightCamera.fetch != null;
 			if (turn)
 			{
 				Transform anchor = FlightCamera.fetch.transform.parent;
@@ -190,7 +192,7 @@ namespace KerbalVR
 						m_heightFrame = Time.frameCount;
 						m_heightNow = Mathf.MoveTowards(m_heightNow, targetHeight, Time.unscaledDeltaTime * 2.0f);
 					}
-					turn = (onGround && vrEvaKeepUpright) || m_heightNow > 0.0f;
+					turn = (onGround && (vrEvaKeepUpright || vrEvaSmoothWalking)) || m_heightNow > 0.0f;
 				}
 				if (turn)
 				{
@@ -210,10 +212,23 @@ namespace KerbalVR
 					{
 						anchor.localRotation = Quaternion.identity;
 					}
-					anchor.position = m_eva.transform.TransformPoint(m_eyeAnchorLocalPosition) + up * m_heightNow;
+					anchor.position = m_eva.transform.TransformPoint(m_eyeAnchorLocalPosition) + up * m_heightNow + (onGround ? StepAhead() : Vector3.zero);
 				}
 			}
 			if (!turn) ReleaseEyeAnchor();
+		}
+
+		// The kerbal only moves on physics steps (50 a second), and the headset draws at its own rate, so a drawn frame
+		// holds one step, two, or none: the whole world judders as you walk, worst for things close by.  Carry the view
+		// on by the kerbal's speed for the time since the last physics step, so it moves a little every drawn frame.
+		Vector3 StepAhead()
+		{
+			if (!vrEvaSmoothWalking || m_eva.part == null) return Vector3.zero;
+			Rigidbody body = m_eva.part.rb;
+			if (body == null || Krakensbane.GetFrameVelocity().sqrMagnitude > 0.0) return Vector3.zero;
+			Vector3 velocity = body.velocity;
+			if (velocity.sqrMagnitude > 100.0f) return Vector3.zero; // not walking any more
+			return velocity * Mathf.Clamp(Time.time - Time.fixedTime, 0.0f, Time.fixedDeltaTime);
 		}
 
 		int m_heightFrame;

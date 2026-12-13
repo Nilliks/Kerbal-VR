@@ -334,6 +334,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool smoothWalking = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaSmoothWalking, " Smooth walking outside (less judder of things close by)");
+			if (smoothWalking != KerbalVR_EvaBody.vrEvaSmoothWalking)
+			{
+				KerbalVR_EvaBody.vrEvaSmoothWalking = smoothWalking;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Extra eye height outside: {KerbalVR_EvaBody.vrEvaExtraHeight:0.00} m  (a kerbal's eyes are about 0.6 m up; raise this until the ground feels right)");
 			float extraHeight = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaExtraHeight, 0.0f, KerbalVR_EvaBody.MaxExtraHeight) * 20.0f) / 20.0f;
 			if (!Mathf.Approximately(extraHeight, KerbalVR_EvaBody.vrEvaExtraHeight))
@@ -510,6 +517,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
 				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
+				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);
