@@ -290,6 +290,28 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool hideEvaBody = GUILayout.Toggle(KerbalVR_EvaBody.vrHideEvaBody, " Hide your kerbal's body outside (first-person EVA)");
+			if (hideEvaBody != KerbalVR_EvaBody.vrHideEvaBody)
+			{
+				KerbalVR_EvaBody.vrHideEvaBody = hideEvaBody;
+				MarkDirty();
+			}
+
+			bool realisticHelmet = GUILayout.Toggle(KerbalVR_EvaBody.vrRealisticHelmet, " Head-sized helmet fixed to your head outside");
+			if (realisticHelmet != KerbalVR_EvaBody.vrRealisticHelmet)
+			{
+				KerbalVR_EvaBody.vrRealisticHelmet = realisticHelmet;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Helmet size: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetScale * 100)}% of the kerbal's helmet");
+			float helmetScale = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetScale, KerbalVR_EvaBody.MinHelmetScale, KerbalVR_EvaBody.MaxHelmetScale) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(helmetScale, KerbalVR_EvaBody.vrHelmetScale))
+			{
+				KerbalVR_EvaBody.vrHelmetScale = helmetScale;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"World size: {Mathf.RoundToInt(VrScale.vrWorldScale * 100)}%  (higher makes everything look bigger)");
 			float worldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrWorldScale, VrScale.MinWorldScale, VrScale.MaxWorldScale) * 20.0f) / 20.0f;
 			if (!Mathf.Approximately(worldScale, VrScale.vrWorldScale))
@@ -423,6 +445,9 @@ namespace KerbalVR
 				values[nameof(FirstPersonKerbalAddon.hideIvaBody)] = Format(FirstPersonKerbalAddon.hideIvaBody);
 				values[nameof(VrScale.vrWorldScale)] = VrScale.vrWorldScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrHandScale)] = VrScale.vrHandScale.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrHideEvaBody)] = Format(KerbalVR_EvaBody.vrHideEvaBody);
+				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
+				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values["iva"] = HandProfileManager.Instance.ivaProfile;
 				values["eva"] = HandProfileManager.Instance.evaProfile;
 

@@ -353,6 +353,7 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(FlightCamera.fetch.transform, false);
 
 			Utils.GetOrAddComponent<KerbalVR_ArmScaler>(kerbalEVA.gameObject);
+			Utils.GetOrAddComponent<KerbalVR_EvaBody>(kerbalEVA.gameObject).enabled = true;
 
 			if (!kerbalEVA.IsSeated())
 			{

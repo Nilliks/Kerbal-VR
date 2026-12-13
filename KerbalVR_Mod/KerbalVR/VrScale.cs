@@ -27,6 +27,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrHandScale), ref vrHandScale);
 			vrWorldScale = Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale);
 			vrHandScale = Mathf.Clamp(vrHandScale, MinHandScale, MaxHandScale);
+			KerbalVR_EvaBody.Load(node);
 		}
 
 		/// <summary>Scale of the transforms the VR cameras and hands sit under.</summary>

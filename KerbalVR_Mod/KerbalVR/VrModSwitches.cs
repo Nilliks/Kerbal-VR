@@ -267,41 +267,28 @@ namespace KerbalVR
 		{
 			if (!vrOn) return;
 			Step("TUFX anti-aliasing", () => TufxTaa(vrDisableTufxTaa));
+			Step("Scatterer anti-aliasing", () => ScattererTaa(vrDisableScattererTaa));
 		}
 
 		// ---------------- Scatterer ----------------
 
 		static bool scattererTaaOff;
-		static object scattererSavedTaaThreshold;
 
-		// Scatterer skips its temporal anti-aliasing while the frame rate is below this setting, so a huge value switches it off
+		// The components are switched off rather than Scatterer's setting changed, because Scatterer saves its settings
+		// to its own config file on every scene change.  It adds a new one to the cockpit camera on camera changes, so
+		// this is repeated every few seconds while VR is on.
 		static void ScattererTaa(bool off)
 		{
 			if (!off && !scattererTaaOff) return;
 
-			object scatterer = ScattererInstance();
-			if (scatterer == null) return;
-			object settings = Traverse.Create(scatterer).Field("mainSettings").GetValue();
-			if (settings == null) return;
-			Traverse threshold = Traverse.Create(settings).Field("disableTaaBelowFrameRateThreshold");
-			if (!threshold.FieldExists()) return;
+			Type type = FindType("Scatterer.TemporalAntiAliasing");
+			if (type == null) return;
 
-			if (off)
-			{
-				if (!scattererTaaOff)
-				{
-					scattererSavedTaaThreshold = threshold.GetValue();
-					scattererTaaOff = true;
-					Utils.Log("Scatterer temporal anti-aliasing switched off for VR");
-				}
-				threshold.SetValue(100000);
-			}
-			else
-			{
-				scattererTaaOff = false;
-				threshold.SetValue(scattererSavedTaaThreshold);
-				Utils.Log("Scatterer temporal anti-aliasing restored");
-			}
+			if (off && !scattererTaaOff) Utils.Log("Scatterer temporal anti-aliasing switched off for VR");
+			if (!off) Utils.Log("Scatterer temporal anti-aliasing restored");
+
+			scattererTaaOff = off;
+			SetBehavioursEnabled(type, !off);
 		}
 
 		static object ScattererInstance()
