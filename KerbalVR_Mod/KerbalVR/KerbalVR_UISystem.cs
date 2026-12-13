@@ -343,8 +343,11 @@ namespace KerbalVR
 					raycastMask);
 
 				float hitDistance = isHit ? hit.distance : rayDistance;
-				m_lineRenderer.SetPosition(1, hitDistance * rayDirection);
-				m_lineRenderer.endWidth = 0.0002f * hitDistance;
+				// the line is drawn in the hand's own space, which is scaled along with the VR world size setting
+				float handScale = transform.lossyScale.x;
+				float lineDistance = handScale > 0.0001f ? hitDistance / handScale : hitDistance;
+				m_lineRenderer.SetPosition(1, lineDistance * rayDirection);
+				m_lineRenderer.endWidth = 0.0002f * lineDistance;
 
 				if (!isHit)
 				{
