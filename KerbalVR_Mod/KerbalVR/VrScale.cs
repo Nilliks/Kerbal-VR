@@ -18,7 +18,7 @@ namespace KerbalVR
 		// The same thing, used instead of vrWorldScale while you are outside in first person.  A kerbal's eyes are
 		// only about 0.6 m above the ground, so around 2.5 makes the ground feel as far down as it is for a standing
 		// person, with other kerbals looking person-sized.
-		public static float vrEvaWorldScale = 1.0f;
+		public static float vrEvaWorldScale = 0.0f; // 0: no separate size, vrWorldScale is used outside too
 		public const float MaxEvaWorldScale = 3.5f;
 		static bool evaNow;
 
@@ -34,7 +34,7 @@ namespace KerbalVR
 			vrWorldScale = Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale);
 			vrHandScale = Mathf.Clamp(vrHandScale, MinHandScale, MaxHandScale);
 			node.TryGetValue(nameof(vrEvaWorldScale), ref vrEvaWorldScale);
-			vrEvaWorldScale = Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
+			vrEvaWorldScale = vrEvaWorldScale <= 0.0f ? 0.0f : Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
 			KerbalVR_EvaBody.Load(node);
 		}
 
@@ -44,7 +44,7 @@ namespace KerbalVR
 			get
 			{
 				if (!Core.IsVrRunning) return 1.0f;
-				return evaNow
+				return evaNow && vrEvaWorldScale > 0.0f
 					? 1.0f / Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale)
 					: 1.0f / Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale);
 			}

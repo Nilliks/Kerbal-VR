@@ -358,8 +358,12 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			GUILayout.Label($"World size outside on foot: {Mathf.RoundToInt(VrScale.vrEvaWorldScale * 100)}%  (about 250% puts the ground at standing height)");
-			float evaWorldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrEvaWorldScale, VrScale.MinWorldScale, VrScale.MaxEvaWorldScale) * 20.0f) / 20.0f;
+			// the slider's left end means "no separate size"
+			GUILayout.Label(VrScale.vrEvaWorldScale > 0.0f
+				? $"World size outside on foot: {Mathf.RoundToInt(VrScale.vrEvaWorldScale * 100)}%  (about 250% puts the ground at standing height)"
+				: "World size outside on foot: same as World size  (slide right for a separate size)");
+			float evaSlider = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrEvaWorldScale > 0.0f ? VrScale.vrEvaWorldScale : 0.45f, 0.45f, VrScale.MaxEvaWorldScale) * 20.0f) / 20.0f;
+			float evaWorldScale = evaSlider < VrScale.MinWorldScale ? 0.0f : evaSlider;
 			if (!Mathf.Approximately(evaWorldScale, VrScale.vrEvaWorldScale))
 			{
 				VrScale.vrEvaWorldScale = evaWorldScale;
