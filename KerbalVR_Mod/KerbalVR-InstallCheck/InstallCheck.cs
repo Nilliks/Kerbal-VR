@@ -223,19 +223,10 @@ namespace InstallCheck
 			}
 		}
 
+		// Newer-than-tested versions are only noted in the log; they don't interrupt the player.
 		private static void Warn(string subject, string message)
 		{
 			Debug.LogWarning($"[KerbalVR] - {message}");
-
-			var dialog = new MultiOptionDialog(
-				"KerbalVRWarning" + subject,
-				$"{message}\n\nIf you see problems in VR, please mention this version when reporting them.",
-				"KerbalVR Warning",
-				HighLogic.UISkin,
-				new DialogGUIButton("Continue", () => { }, true),
-				new DialogGUIButton("Quit", Application.Quit));
-
-			PopupDialog.SpawnPopupDialog(dialog, true, HighLogic.UISkin);
 		}
 
 		private static void Alert(string message)
