@@ -54,6 +54,9 @@ namespace KerbalVR
 		static Camera overrideCam;
 		static Vector3 savedLocalPosition;
 		static Quaternion savedLocalRotation;
+		static bool overrideDuringRender;
+		static Matrix4x4 savedView, savedProj;
+		static Camera pendingMatrixReset;
 
 		static int diagFrames, diagLeft, diagRight, diagPasses;
 		static bool diagLogged;
@@ -139,6 +142,7 @@ namespace KerbalVR
 		{
 			if (!running)
 			{
+				ClearPendingMatrixReset();
 				ReleaseRightCache();
 				pipeline = null;
 				preparedFrame = -1;
@@ -164,6 +168,7 @@ namespace KerbalVR
 		static void PreCullPrefix(object __instance, Camera cam, ref bool __state)
 		{
 			__state = false;
+			if (pendingMatrixReset != null && !inPass) ClearPendingMatrixReset();
 			if (!Active || inPass) return;
 
 			try
@@ -182,7 +187,7 @@ namespace KerbalVR
 				FixHelperCamera(f_intCam);
 				FixHelperCamera(f_behindCam);
 
-				BeginEye(main, Camera.StereoscopicEye.Left);
+				BeginEye(main, Camera.StereoscopicEye.Left, false);
 				preparedEye = Camera.StereoscopicEye.Left;
 				preparedFrame = Time.frameCount;
 				__state = true;
@@ -262,7 +267,7 @@ namespace KerbalVR
 				f_rendering.SetValue(pipeline, true);
 
 				swapped = eye == Camera.StereoscopicEye.Right && LoadRightCache();
-				BeginEye(main, eye);
+				BeginEye(main, eye, true);
 
 				bool wanted = (bool)f_wantActive.GetValue(pipeline) && ((ICollection)f_interiors.GetValue(pipeline)).Count > 0;
 				ok = wanted && (bool)m_RenderPasses.Invoke(pipeline, null);
@@ -292,8 +297,15 @@ namespace KerbalVR
 		// making the flight camera report one eye
 		// ------------------------------------------------------------------
 
-		static void BeginEye(Camera main, Camera.StereoscopicEye eye)
+		// duringRender: called from onPreRender, when Unity has already set the camera up for the eye it is about to
+		// draw.  The camera's matrices must then be handed back exactly as they were; resetting them there made Unity
+		// draw that eye from the middle of the head with the wrong projection.
+		static void BeginEye(Camera main, Camera.StereoscopicEye eye, bool duringRender)
 		{
+			overrideDuringRender = duringRender;
+			savedView = main.worldToCameraMatrix;
+			savedProj = main.projectionMatrix;
+
 			Matrix4x4 view = main.GetStereoViewMatrix(eye);
 			Matrix4x4 proj = main.GetStereoProjectionMatrix(eye);
 			Matrix4x4 eyeToWorld = view.inverse;
@@ -318,10 +330,31 @@ namespace KerbalVR
 			if (main == null) return;
 			overrideCam = null;
 
-			main.ResetWorldToCameraMatrix();
-			main.ResetProjectionMatrix();
+			if (overrideDuringRender)
+			{
+				main.worldToCameraMatrix = savedView;
+				main.projectionMatrix = savedProj;
+				// assigning makes them fixed values; release them before the next frame is set up
+				pendingMatrixReset = main;
+			}
+			else
+			{
+				main.ResetWorldToCameraMatrix();
+				main.ResetProjectionMatrix();
+			}
 			main.transform.localPosition = savedLocalPosition;
 			main.transform.localRotation = savedLocalRotation;
+		}
+
+		static void ClearPendingMatrixReset()
+		{
+			Camera camera = pendingMatrixReset;
+			pendingMatrixReset = null;
+			if (camera != null)
+			{
+				camera.ResetWorldToCameraMatrix();
+				camera.ResetProjectionMatrix();
+			}
 		}
 
 		// ------------------------------------------------------------------
