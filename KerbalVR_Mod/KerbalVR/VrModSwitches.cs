@@ -138,6 +138,34 @@ namespace KerbalVR
 			return AccessTools.TypeByName(name);
 		}
 
+		static Camera[] cameraBuffer = new Camera[32];
+		static readonly List<Component> componentBuffer = new List<Component>();
+
+		// For components that live on cameras.  Resources.FindObjectsOfTypeAll walks every object in the game, which
+		// takes long enough in a heavily modded install to be felt as a hitch, so it must not be used on a timer.
+		static void SetCameraBehavioursEnabled(Type type, bool enabled)
+		{
+			ForEachCameraComponent(type, component =>
+			{
+				if (component is Behaviour behaviour && behaviour.enabled != enabled) behaviour.enabled = enabled;
+			});
+		}
+
+		static void ForEachCameraComponent(Type type, Action<Component> action)
+		{
+			if (Camera.allCamerasCount > cameraBuffer.Length) cameraBuffer = new Camera[Camera.allCamerasCount + 16];
+			int count = Camera.GetAllCameras(cameraBuffer);
+			for (int i = 0; i < count; i++)
+			{
+				Camera camera = cameraBuffer[i];
+				if (camera == null) continue;
+				componentBuffer.Clear();
+				camera.GetComponents(type, componentBuffer);
+				for (int c = 0; c < componentBuffer.Count; c++) action(componentBuffer[c]);
+			}
+			componentBuffer.Clear();
+		}
+
 		static void SetBehavioursEnabled(Type type, bool enabled)
 		{
 			foreach (UnityEngine.Object obj in Resources.FindObjectsOfTypeAll(type))
@@ -243,15 +271,15 @@ namespace KerbalVR
 
 			if (off)
 			{
-				foreach (UnityEngine.Object layer in Resources.FindObjectsOfTypeAll(layerType))
+				ForEachCameraComponent(layerType, layer =>
 				{
 					object mode = modeField.GetValue(layer);
-					if (Convert.ToInt32(mode) != TufxTemporalAntialiasing) continue;
+					if (Convert.ToInt32(mode) != TufxTemporalAntialiasing) return;
 
 					if (!tufxSavedAntialiasing.ContainsKey(layer)) tufxSavedAntialiasing[layer] = mode;
 					modeField.SetValue(layer, Enum.ToObject(modeField.FieldType, TufxFastApproximateAntialiasing));
 					Utils.Log($"TUFX temporal anti-aliasing replaced by FXAA on {layer.name} for VR");
-				}
+				});
 			}
 			else
 			{
@@ -291,8 +319,10 @@ namespace KerbalVR
 			if (off && !scattererTaaOff) Utils.Log("Scatterer temporal anti-aliasing switched off for VR");
 			if (!off) Utils.Log("Scatterer temporal anti-aliasing restored");
 
+			bool changed = scattererTaaOff != off;
 			scattererTaaOff = off;
-			SetBehavioursEnabled(type, !off);
+			// the full search only when the switch changes; the repeat every few seconds only looks at the cameras
+			if (changed) SetBehavioursEnabled(type, !off); else SetCameraBehavioursEnabled(type, !off);
 		}
 
 		static object ScattererInstance()
@@ -758,8 +788,9 @@ namespace KerbalVR
 
 			if (off && !eveShadowsOff) Utils.Log("EVE cloud shadows on the ground switched off for VR");
 			if (!off) Utils.Log("EVE cloud shadows on the ground restored");
+			bool changed = eveShadowsOff != off;
 			eveShadowsOff = off;
-			SetBehavioursEnabled(type, !off);
+			if (changed) SetBehavioursEnabled(type, !off); else SetCameraBehavioursEnabled(type, !off);
 		}
 	}
 }

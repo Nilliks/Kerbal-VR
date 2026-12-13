@@ -36,6 +36,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrEvaWorldScale), ref vrEvaWorldScale);
 			vrEvaWorldScale = vrEvaWorldScale <= 0.0f ? 0.0f : Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
 			KerbalVR_EvaBody.Load(node);
+			node.TryGetValue(nameof(VrMemoryLog.vrLogMemory), ref VrMemoryLog.vrLogMemory);
 		}
 
 		/// <summary>Scale of the transforms the VR cameras and hands sit under.</summary>

@@ -83,8 +83,12 @@ namespace KerbalVR
 		static int nextSnapshot;
 
 		/// <summary>Call just before VR is switched on.</summary>
+		// Counting every texture in the game takes long enough to be felt as a hitch, so this is only for diagnosis.
+		public static bool vrLogMemory = false;
+
 		public static void Begin()
 		{
+			if (!vrLogMemory) return;
 			// one series per VR start
 			if (startedAt >= 0 && Time.realtimeSinceStartup - startedAt < 20.0f) return;
 
