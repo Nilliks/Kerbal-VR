@@ -173,6 +173,8 @@ namespace KerbalVR
 
 				if (!string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
 				{
+					// make room in graphics memory before the headset pictures are created
+					VrQuality.ApplyTextureLimit(true);
 					XRSettings.LoadDeviceByName(OpenVRDeviceName);
 
 					// the device is loaded at the start of the next frame
@@ -227,6 +229,7 @@ namespace KerbalVR
 
 			if (IsVrEnabled && running != IsVrRunning)
 			{
+				if (running) VrQuality.ApplyTextureLimit(true);
 				XRSettings.enabled = running;
 				Valve.VR.SteamVR.enabled = running;
 				Valve.VR.SteamVR_Behaviour.instance.enabled = running;

@@ -18,6 +18,8 @@ namespace KerbalVR
 	public class SettingsWindow : MonoBehaviour
 	{
 		const string SettingsRelativePath = "GameData/KerbalVR/settings.cfg";
+		static readonly int[] textureLimitChoices = { -1, 0, 1, 2 };
+		static readonly string[] textureLimitLabels = { "Same as 2D", "Full", "Half", "Quarter" };
 		static readonly int[] antiAliasingChoices = { 0, 2, 4, 8 };
 		static readonly string[] antiAliasingLabels = { "Off", "2x", "4x", "8x" };
 
@@ -175,6 +177,16 @@ namespace KerbalVR
 					VrQuality.vrMinRenderScale = min;
 					Changed();
 				}
+			}
+
+			// texture detail
+			GUILayout.Label("Texture detail (lower frees a lot of graphics memory; short pause when it changes):");
+			int texIndex = Mathf.Max(0, Array.IndexOf(textureLimitChoices, VrQuality.vrTextureLimit));
+			int newTexIndex = GUILayout.Toolbar(texIndex, textureLimitLabels);
+			if (newTexIndex != texIndex)
+			{
+				VrQuality.vrTextureLimit = textureLimitChoices[newTexIndex];
+				Changed();
 			}
 
 			// anti-aliasing
@@ -380,6 +392,7 @@ namespace KerbalVR
 				{
 					{ nameof(VrQuality.vrRenderScale), VrQuality.vrRenderScale.ToString("0.##", CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrAntiAliasing), VrQuality.vrAntiAliasing.ToString(CultureInfo.InvariantCulture) },
+					{ nameof(VrQuality.vrTextureLimit), VrQuality.vrTextureLimit.ToString(CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrPixelLightCount), VrQuality.vrPixelLightCount.ToString(CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrShadowDistanceScale), VrQuality.vrShadowDistanceScale.ToString("0.##", CultureInfo.InvariantCulture) },
 					{ nameof(VrQuality.vrAutoResolution), VrQuality.vrAutoResolution ? "True" : "False" },

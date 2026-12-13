@@ -70,6 +70,46 @@ namespace KerbalVR
 		public static float vrRenderScale = 1.0f;
 		public static float vrShadowDistanceScale = 1.0f;
 
+		// Texture detail while VR is on: -1 same as outside VR, 0 full, 1 half size, 2 quarter, 3 eighth.
+		// Half-size textures take a quarter of the graphics memory, which is what VR needs room for.
+		public static int vrTextureLimit = 1;
+		static bool textureLimitApplied;
+		static int savedTextureLimit;
+		static float textureLimitAppliedAt;
+
+		/// <summary>
+		/// Separate from the rest because it is done just before the VR device starts, so that the memory is
+		/// free by the time the headset pictures are allocated.
+		/// </summary>
+		public static void ApplyTextureLimit(bool vr)
+		{
+			if (vr)
+			{
+				if (!textureLimitApplied)
+				{
+					savedTextureLimit = QualitySettings.masterTextureLimit;
+					textureLimitApplied = true;
+					textureLimitAppliedAt = Time.realtimeSinceStartup;
+				}
+
+				int target = vrTextureLimit < 0 ? savedTextureLimit : Mathf.Max(savedTextureLimit, Mathf.Min(vrTextureLimit, 3));
+				if (QualitySettings.masterTextureLimit != target)
+				{
+					Utils.Log($"VR texture detail: masterTextureLimit {QualitySettings.masterTextureLimit} -> {target}");
+					QualitySettings.masterTextureLimit = target;
+				}
+			}
+			else if (textureLimitApplied)
+			{
+				textureLimitApplied = false;
+				if (QualitySettings.masterTextureLimit != savedTextureLimit)
+				{
+					Utils.Log($"VR texture detail restored: masterTextureLimit {QualitySettings.masterTextureLimit} -> {savedTextureLimit}");
+					QualitySettings.masterTextureLimit = savedTextureLimit;
+				}
+			}
+		}
+
 		// automatic resolution: lowers the eye resolution when the frame rate falls below the target, and raises it
 		// again (up to vrRenderScale) when there is headroom
 		public static bool vrAutoResolution = false;
@@ -110,6 +150,12 @@ namespace KerbalVR
 		/// <summary>Called once per frame.</summary>
 		public static void Update()
 		{
+			// VR was being started but never came up: don't leave the textures lowered
+			if (textureLimitApplied && !applied && !Core.IsVrRunning && Time.realtimeSinceStartup - textureLimitAppliedAt > 30.0f)
+			{
+				ApplyTextureLimit(false);
+			}
+
 			if (!applied) return;
 
 			if (reapplyAt > 0 && Time.realtimeSinceStartup >= reapplyAt)
@@ -179,6 +225,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrPixelLightCount), ref vrPixelLightCount);
 			node.TryGetValue(nameof(vrRenderScale), ref vrRenderScale);
 			node.TryGetValue(nameof(vrShadowDistanceScale), ref vrShadowDistanceScale);
+			node.TryGetValue(nameof(vrTextureLimit), ref vrTextureLimit);
 			node.TryGetValue(nameof(vrAutoResolution), ref vrAutoResolution);
 			node.TryGetValue(nameof(vrTargetFps), ref vrTargetFps);
 			node.TryGetValue(nameof(vrMinRenderScale), ref vrMinRenderScale);
@@ -204,6 +251,7 @@ namespace KerbalVR
 				if (vrAntiAliasing >= 0) QualitySettings.antiAliasing = vrAntiAliasing;
 				if (vrPixelLightCount >= 0) QualitySettings.pixelLightCount = Mathf.Min(vrPixelLightCount, savedPixelLightCount);
 				ApplyRenderScale();
+				ApplyTextureLimit(true);
 				if (vrShadowDistanceScale > 0) QualitySettings.shadowDistance = savedShadowDistance * Mathf.Min(vrShadowDistanceScale, 1.0f);
 
 				Utils.Log($"VR quality applied: antiAliasing {savedAntiAliasing} -> {QualitySettings.antiAliasing}, pixelLightCount {savedPixelLightCount} -> {QualitySettings.pixelLightCount}, renderScale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale}, shadowDistance {savedShadowDistance} -> {QualitySettings.shadowDistance}, eye texture {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight}");
@@ -216,6 +264,7 @@ namespace KerbalVR
 				QualitySettings.pixelLightCount = savedPixelLightCount;
 				UnityEngine.XR.XRSettings.eyeTextureResolutionScale = savedRenderScale;
 				QualitySettings.shadowDistance = savedShadowDistance;
+				ApplyTextureLimit(false);
 				applied = false;
 				reapplyAt = -1;
 
