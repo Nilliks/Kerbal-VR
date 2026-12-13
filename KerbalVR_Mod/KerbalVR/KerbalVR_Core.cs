@@ -1,4 +1,4 @@
-﻿using KSP.UI;
+using KSP.UI;
 using System;
 using System.Collections;
 using System.Runtime.InteropServices;
