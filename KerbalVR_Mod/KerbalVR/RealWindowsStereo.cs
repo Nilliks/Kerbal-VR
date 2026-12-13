@@ -114,6 +114,7 @@ namespace KerbalVR
 					finalizer: new HarmonyMethod(AccessTools.Method(typeof(RealWindowsStereo), nameof(PreCullFinalizer))));
 
 				Camera.onPreRender += OnPreRender;
+				Camera.onPreCull += OnPreCull;
 				patched = true;
 				Utils.Log("Patched RealWindows to draw once per eye in VR");
 			}
@@ -168,7 +169,6 @@ namespace KerbalVR
 		static void PreCullPrefix(object __instance, Camera cam, ref bool __state)
 		{
 			__state = false;
-			if (pendingMatrixReset != null && !inPass) ClearPendingMatrixReset();
 			if (!Active || inPass) return;
 
 			try
@@ -344,6 +344,13 @@ namespace KerbalVR
 			}
 			main.transform.localPosition = savedLocalPosition;
 			main.transform.localRotation = savedLocalRotation;
+		}
+
+		// Only the flight camera's own next frame releases its matrices: another camera rendered in between
+		// (by another mod, from its own pre-render handler) must not, or the eye being drawn loses its view again.
+		static void OnPreCull(Camera cam)
+		{
+			if (pendingMatrixReset != null && cam == pendingMatrixReset && !inPass) ClearPendingMatrixReset();
 		}
 
 		static void ClearPendingMatrixReset()
