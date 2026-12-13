@@ -61,6 +61,8 @@ namespace KerbalVR
 			{
 				window.gameObject.SetLayerRecursive(0);
 				window.rectTransform.anchoredPosition3D = Vector3.zero;
+				// items can be added after the window was first built
+				UIPartActionWindow_CreatePartList_Patch.FixMaterials(window);
 
 				VRFingerTipInputModule.Instance.PushCanvas(UIMasterController.Instance.actionCanvas);
 
@@ -1047,7 +1049,32 @@ namespace KerbalVR
 		{
 			if (Core.IsVrRunning)
 			{
-				__instance.GetComponentInChildren<Graphic>().material.shader = Shader.Find("UI/Default"); // this defaults to "UI/KSP/Color Overlay" which has z-write on, which causes z-fighting when rendered in worldspace
+				FixMaterials(__instance);
+			}
+		}
+
+		static readonly HashSet<Material> s_fixedMaterials = new HashSet<Material>();
+		static readonly HashSet<string> s_loggedShaders = new HashSet<string>();
+		static Shader s_uiDefault;
+
+		// "UI/KSP/Color Overlay" has z-write on, which causes z-fighting (black jagged marks) when the menu is drawn in
+		// the world.  The window's pieces don't all share one material (the sliders have their own), so every one is checked.
+		internal static void FixMaterials(UIPartActionWindow window)
+		{
+			if (s_uiDefault == null) s_uiDefault = Shader.Find("UI/Default");
+			if (s_uiDefault == null) return;
+
+			foreach (Graphic graphic in window.GetComponentsInChildren<Graphic>(true))
+			{
+				Material material = graphic.material;
+				if (material == null || material.shader == null || !s_fixedMaterials.Add(material)) continue;
+
+				string shaderName = material.shader.name;
+				if (s_loggedShaders.Add(shaderName)) Utils.Log("Part menu in VR uses shader: " + shaderName);
+				if (shaderName == "UI/KSP/Color Overlay")
+				{
+					material.shader = s_uiDefault;
+				}
 			}
 		}
 	}
