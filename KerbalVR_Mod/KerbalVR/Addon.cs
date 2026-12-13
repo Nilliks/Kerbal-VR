@@ -15,6 +15,7 @@ namespace KerbalVR
 	{
 		static KeyBinding m_vrToggle = new KeyBinding(KeyCode.V);
 		static public Vector3 kerbalEyePosition = new Vector3(0, 0.7f, 0);
+		static public bool hideIvaBody = false;
 
 		internal static FirstPersonKerbalAddon Instance { get; private set; }
 
@@ -68,6 +69,7 @@ namespace KerbalVR
 			{
 				settingsNode.config.TryGetValue(nameof(kerbalEyePosition), ref kerbalEyePosition);
 				settingsNode.config.TryGetValue(nameof(Core.requireHeadsetPresent), ref Core.requireHeadsetPresent);
+				settingsNode.config.TryGetValue(nameof(hideIvaBody), ref hideIvaBody);
 				VrQuality.Load(settingsNode.config);
 				settingsNode.config.TryGetEnum<KeyCode>("toggleKey", ref toggleKey, toggleKey);
 			}

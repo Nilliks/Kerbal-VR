@@ -28,6 +28,7 @@ namespace KerbalVR
 		int m_windowId;
 		string m_status = string.Empty;
 		Vector2 m_scroll;
+		string[] m_handProfileNames;
 		bool m_layoutVrRunning;
 		bool m_layoutShowFps;
 		bool m_layoutAuto;
@@ -243,6 +244,45 @@ namespace KerbalVR
 				Changed();
 			}
 
+			GUILayout.Space(8);
+			GUILayout.Label("<b>Body and hands</b>");
+
+			bool hideBody = GUILayout.Toggle(FirstPersonKerbalAddon.hideIvaBody, " Hide your kerbal's body in the cockpit");
+			if (hideBody != FirstPersonKerbalAddon.hideIvaBody)
+			{
+				FirstPersonKerbalAddon.hideIvaBody = hideBody;
+				if (FirstPersonKerbalFlight.Instance != null) FirstPersonKerbalFlight.Instance.UpdateBodyVisibility();
+				MarkDirty();
+			}
+
+			if (m_handProfileNames == null)
+			{
+				var names = new List<string>();
+				foreach (var profile in HandProfileManager.profiles) names.Add(profile.name);
+				m_handProfileNames = names.ToArray();
+			}
+
+			if (m_handProfileNames.Length > 0)
+			{
+				HandProfileManager hands = HandProfileManager.Instance;
+
+				GUILayout.Label("Hands in the cockpit:");
+				int ivaIndex = Mathf.Max(0, Array.IndexOf(m_handProfileNames, hands.ivaProfile));
+				int newIvaIndex = GUILayout.Toolbar(ivaIndex, m_handProfileNames);
+
+				GUILayout.Label("Hands outside (EVA):");
+				int evaIndex = Mathf.Max(0, Array.IndexOf(m_handProfileNames, hands.evaProfile));
+				int newEvaIndex = GUILayout.Toolbar(evaIndex, m_handProfileNames);
+
+				if (newIvaIndex != ivaIndex || newEvaIndex != evaIndex)
+				{
+					hands.ivaProfile = m_handProfileNames[newIvaIndex];
+					hands.evaProfile = m_handProfileNames[newEvaIndex];
+					ApplyHandProfiles();
+					MarkDirty();
+				}
+			}
+
 			GUILayout.EndScrollView();
 
 			if (!string.IsNullOrEmpty(m_status)) GUILayout.Label(m_status);
@@ -271,10 +311,33 @@ namespace KerbalVR
 			}
 		}
 
-		void Changed()
+		void MarkDirty()
 		{
 			m_dirty = true;
 			m_status = "Changed (not saved yet)";
+		}
+
+		void ApplyHandProfiles()
+		{
+			try
+			{
+				InteractionSystem system = InteractionSystem.Instance;
+				if (system == null || system.LeftHand == null || system.RightHand == null) return;
+
+				HandProfileManager hands = HandProfileManager.Instance;
+				system.LeftHand.ChangeProfiles(hands.GetProfile(true), hands.GetProfile(false));
+				system.RightHand.ChangeProfiles(hands.GetProfile(true), hands.GetProfile(false));
+			}
+			catch (Exception e)
+			{
+				m_status = "Could not switch hands now; the change will apply after a restart";
+				Utils.LogError("Could not switch hand models: " + e);
+			}
+		}
+
+		void Changed()
+		{
+			MarkDirty();
 			if (Core.IsVrRunning)
 			{
 				VrQuality.SetVrRunning(true);
@@ -302,6 +365,10 @@ namespace KerbalVR
 					{ nameof(VrModSwitches.vrParallaxMaxTessellation), VrModSwitches.vrParallaxMaxTessellation.ToString("0.##", CultureInfo.InvariantCulture) },
 					{ nameof(VrModSwitches.vrParallaxScatterRange), VrModSwitches.vrParallaxScatterRange.ToString("0.##", CultureInfo.InvariantCulture) },
 				};
+
+				values[nameof(FirstPersonKerbalAddon.hideIvaBody)] = Format(FirstPersonKerbalAddon.hideIvaBody);
+				values["iva"] = HandProfileManager.Instance.ivaProfile;
+				values["eva"] = HandProfileManager.Instance.evaProfile;
 
 				foreach (string name in VrModSwitches.boolSettingNames)
 				{

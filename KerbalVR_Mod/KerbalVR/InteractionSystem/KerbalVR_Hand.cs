@@ -324,6 +324,39 @@ namespace KerbalVR
 			Utils.LogWarning("Hand being destroyed");
 		}
 
+		/// <summary>
+		/// Swaps the hand models for different profiles while the game is running.
+		/// </summary>
+		public void ChangeProfiles(HandProfileManager.Profile ivaProfile, HandProfileManager.Profile evaProfile)
+		{
+			if (!Core.IsVrEnabled || handObject == null || IVAObject == null || EVAObject == null) return;
+
+			Detach(true);
+
+			// these are parented under the current model; move them out before the old models are destroyed
+			fingertipCollider.transform.SetParent(handObject.transform, false);
+			thumbTransform.SetParent(handObject.transform, false);
+			palmCollider.transform.SetParent(handObject.transform, false);
+
+			GameObject oldIVAObject = IVAObject;
+			GameObject oldEVAObject = EVAObject;
+
+			IVAProfile = ivaProfile;
+			SetupModel(IVAProfile, ref IVAObject);
+			IVAObject.AddComponent<KerbalSkeletonHelper>().Initialize(IVAProfile, handSkeleton.skeletonRoot, IVAObject.transform.Find(IVAProfile.skeletonRootTransformPath));
+
+			EVAProfile = evaProfile;
+			SetupModel(EVAProfile, ref EVAObject);
+			EVAObject.AddComponent<KerbalSkeletonHelper>().Initialize(EVAProfile, handSkeleton.skeletonRoot, EVAObject.transform.Find(EVAProfile.skeletonRootTransformPath));
+
+			oldIVAObject.SetActive(false);
+			oldEVAObject.SetActive(false);
+			Destroy(oldIVAObject);
+			Destroy(oldEVAObject);
+
+			SwitchProfile();
+		}
+
 		private void SetupModel(HandProfileManager.Profile profile, ref GameObject profileObject)
 		{
 			string prefabName = isRightHand ? profile.PrefabNameRight : profile.PrefabNameLeft;

@@ -163,6 +163,7 @@ namespace KerbalVR
 				SetArmBoneScale(m_lastKerbal.transform, Vector3.one);
 				m_lastKerbal.headTransform.gameObject.SetActive(true);
 				m_lastKerbal = null;
+				UpdateBodyVisibility();
 			}
 		}
 
@@ -240,6 +241,33 @@ namespace KerbalVR
 
 		static readonly string[] ArmBones = { "bn_l_arm01", "bn_r_arm01" };
 
+		readonly List<Renderer> m_hiddenBodyRenderers = new List<Renderer>();
+
+		/// <summary>
+		/// Hides or shows the body of the kerbal you are looking out of, according to the hideIvaBody setting.
+		/// </summary>
+		internal void UpdateBodyVisibility()
+		{
+			// put back anything we hid before
+			foreach (Renderer renderer in m_hiddenBodyRenderers)
+			{
+				if (renderer != null) renderer.enabled = true;
+			}
+			m_hiddenBodyRenderers.Clear();
+
+			if (FirstPersonKerbalAddon.hideIvaBody && m_lastKerbal != null)
+			{
+				foreach (Renderer renderer in m_lastKerbal.GetComponentsInChildren<Renderer>())
+				{
+					if (renderer.enabled)
+					{
+						renderer.enabled = false;
+						m_hiddenBodyRenderers.Add(renderer);
+					}
+				}
+			}
+		}
+
 		void SetArmBoneScale(Transform kerbalTransform, Vector3 scale)
 		{
 			if (kerbalTransform != null)
@@ -307,6 +335,7 @@ namespace KerbalVR
 
 				SetArmBoneScale(m_lastKerbal.transform, Vector3.zero);
 				m_lastKerbal.headTransform.gameObject.SetActive(false);
+				UpdateBodyVisibility();
 			}
 		}
 
