@@ -235,7 +235,7 @@ namespace KerbalVR
 			GUILayout.Space(8);
 			GUILayout.Label("<b>Other mods, only while VR is on</b>");
 
-			ModToggle(ref VrModSwitches.vrDisableRealWindows, " RealWindows off");
+			ModToggle(ref VrModSwitches.vrDisableRealWindows, " RealWindows off (on has crashed the game in the outside view)");
 			ModToggle(ref VrModSwitches.vrRealWindowsStereo, RealWindowsStereo.Failed ? " RealWindows drawn for each eye (failed this session, see log)" : " RealWindows drawn for each eye (slower; without it windows look wrong in VR)");
 			ModToggle(ref VrModSwitches.vrResetAudio, " Restart game sound when VR starts, so it follows the headset");
 			ModToggle(ref VrModSwitches.vrDisableTufx, " TUFX post-processing off");

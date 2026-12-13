@@ -15,7 +15,7 @@ namespace KerbalVR
 	static class VrModSwitches
 	{
 		// --- settings (KerbalVRConfig node in settings.cfg) ---
-		public static bool vrDisableRealWindows = false;
+		public static bool vrDisableRealWindows = true;     // RealWindows drawing in VR from the outside view crashes the game (2026-12-13), so off unless chosen
 		public static bool vrRealWindowsStereo = true;      // draw RealWindows once per eye (see RealWindowsStereo)
 		public static bool vrResetAudio = false;            // restart the game's sound output shortly after VR starts
 		public static bool vrDisableTufx = false;
