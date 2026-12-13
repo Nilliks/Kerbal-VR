@@ -121,6 +121,21 @@ namespace KerbalVR
 			{
 				Core.SetVrRunningDesired(!Core.IsVrRunning);
 			}
+			if (!m_layoutVrRunning && GUILayout.Button("Open SteamVR (does not switch the game to VR)"))
+			{
+				try
+				{
+					// 250820 is SteamVR's app id; Steam starts it if it isn't running yet
+					Application.OpenURL("steam://run/250820");
+					m_status = "Asked Steam to start SteamVR";
+					Utils.Log("Asked Steam to start SteamVR");
+				}
+				catch (Exception e)
+				{
+					m_status = "Could not start SteamVR";
+					Utils.LogError("Could not start SteamVR: " + e);
+				}
+			}
 			if (m_layoutVrRunning && GUILayout.Button("Recentre view"))
 			{
 				Core.ResetVRPosition();
