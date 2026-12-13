@@ -245,6 +245,7 @@ namespace KerbalVR
 				bool hideBody = active && vrHideEvaBody;
 				bool realisticHelmet = active && vrRealisticHelmet && !m_helmetFailed;
 
+				if (active != m_activeNow || active) VrScale.SetFirstPersonEva(active);
 				m_activeNow = active;
 				UpdateSpeeds(active);
 				UpdateNoFalling(active);
@@ -568,6 +569,7 @@ namespace KerbalVR
 				if (renderer != null) renderer.forceRenderingOff = false;
 			}
 			m_forcedOff.Clear();
+			if (m_activeNow) VrScale.SetFirstPersonEva(false);
 			m_activeNow = false;
 			ReleaseEyeAnchor();
 			if (m_eva != null) { UpdateSpeeds(false); UpdateNoFalling(false); }

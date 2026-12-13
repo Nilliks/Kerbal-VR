@@ -358,6 +358,15 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"World size outside on foot: {Mathf.RoundToInt(VrScale.vrEvaWorldScale * 100)}%  (about 250% puts the ground at standing height)");
+			float evaWorldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrEvaWorldScale, VrScale.MinWorldScale, VrScale.MaxEvaWorldScale) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(evaWorldScale, VrScale.vrEvaWorldScale))
+			{
+				VrScale.vrEvaWorldScale = evaWorldScale;
+				VrScale.Apply();
+				MarkDirty();
+			}
+
 			GUILayout.Label($"World size: {Mathf.RoundToInt(VrScale.vrWorldScale * 100)}%  (higher makes everything look bigger)");
 			float worldScale = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrWorldScale, VrScale.MinWorldScale, VrScale.MaxWorldScale) * 20.0f) / 20.0f;
 			if (!Mathf.Approximately(worldScale, VrScale.vrWorldScale))
@@ -490,6 +499,7 @@ namespace KerbalVR
 
 				values[nameof(FirstPersonKerbalAddon.hideIvaBody)] = Format(FirstPersonKerbalAddon.hideIvaBody);
 				values[nameof(VrScale.vrWorldScale)] = VrScale.vrWorldScale.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(VrScale.vrEvaWorldScale)] = VrScale.vrEvaWorldScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrHandScale)] = VrScale.vrHandScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHideEvaBody)] = Format(KerbalVR_EvaBody.vrHideEvaBody);
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);

@@ -15,6 +15,12 @@ namespace KerbalVR
 		// KerbalVRConfig node in settings.cfg
 		public static float vrWorldScale = 1.0f; // above 1 the world looks bigger (you feel smaller)
 		public static float vrHandScale = 1.0f;  // size of the hand models
+		// The same thing, used instead of vrWorldScale while you are outside in first person.  A kerbal's eyes are
+		// only about 0.6 m above the ground, so around 2.5 makes the ground feel as far down as it is for a standing
+		// person, with other kerbals looking person-sized.
+		public static float vrEvaWorldScale = 1.0f;
+		public const float MaxEvaWorldScale = 3.5f;
+		static bool evaNow;
 
 		public const float MinWorldScale = 0.5f, MaxWorldScale = 2.0f;
 		public const float MinHandScale = 0.5f, MaxHandScale = 1.5f;
@@ -27,11 +33,30 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrHandScale), ref vrHandScale);
 			vrWorldScale = Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale);
 			vrHandScale = Mathf.Clamp(vrHandScale, MinHandScale, MaxHandScale);
+			node.TryGetValue(nameof(vrEvaWorldScale), ref vrEvaWorldScale);
+			vrEvaWorldScale = Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
 			KerbalVR_EvaBody.Load(node);
 		}
 
 		/// <summary>Scale of the transforms the VR cameras and hands sit under.</summary>
-		public static float RigScale => Core.IsVrRunning ? 1.0f / Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale) : 1.0f;
+		public static float RigScale
+		{
+			get
+			{
+				if (!Core.IsVrRunning) return 1.0f;
+				return evaNow
+					? 1.0f / Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale)
+					: 1.0f / Mathf.Clamp(vrWorldScale, MinWorldScale, MaxWorldScale);
+			}
+		}
+
+		/// <summary>Told by the kerbal's own component whether the player is looking out of it in first person.</summary>
+		public static void SetFirstPersonEva(bool eva)
+		{
+			if (eva == evaNow) return;
+			evaNow = eva;
+			Apply();
+		}
 
 		/// <summary>
 		/// Safe to call at any time: when VR starts or stops, when the camera mode changes, and when a setting changes.
