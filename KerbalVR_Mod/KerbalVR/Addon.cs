@@ -87,6 +87,7 @@ namespace KerbalVR
 
 		public void LateUpdate()
 		{
+			VrAudio.Update();
 			VrQuality.Update();
 
 			if (m_vrToggle.GetKeyDown() && GameSettings.MODIFIER_KEY.GetKey())

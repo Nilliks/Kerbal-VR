@@ -123,6 +123,10 @@ namespace KerbalVR
 			{
 				Core.ResetVRPosition();
 			}
+			if (GUILayout.Button("Restart game sound (if it plays on the wrong speakers)"))
+			{
+				VrAudio.ResetNow();
+			}
 
 			m_scroll = GUILayout.BeginScrollView(m_scroll, GUILayout.Height(Mathf.Min(520, Screen.height * 0.6f)));
 
@@ -205,6 +209,8 @@ namespace KerbalVR
 			GUILayout.Label("<b>Other mods, only while VR is on</b>");
 
 			ModToggle(ref VrModSwitches.vrDisableRealWindows, " RealWindows off");
+			ModToggle(ref VrModSwitches.vrRealWindowsStereo, RealWindowsStereo.Failed ? " RealWindows drawn for each eye (failed this session, see log)" : " RealWindows drawn for each eye (slower; without it windows look wrong in VR)");
+			ModToggle(ref VrModSwitches.vrResetAudio, " Restart game sound when VR starts, so it follows the headset");
 			ModToggle(ref VrModSwitches.vrDisableTufx, " TUFX post-processing off");
 			ModToggle(ref VrModSwitches.vrDisableGodrays, " Scatterer cloud godrays off");
 			ModToggle(ref VrModSwitches.vrDisableSunflare, " Scatterer sunflare off");

@@ -15,6 +15,7 @@ namespace KerbalVR
 		public static void PatchAll(Harmony harmony)
 		{
 			PatchScattererNullCommandBufferRemoval(harmony);
+			RealWindowsStereo.Patch(harmony);
 		}
 
 		// Scatterer 0.908's raymarched godrays renderer tries to remove a command buffer that was never created

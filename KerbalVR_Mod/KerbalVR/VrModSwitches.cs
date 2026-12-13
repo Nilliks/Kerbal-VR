@@ -15,7 +15,9 @@ namespace KerbalVR
 	static class VrModSwitches
 	{
 		// --- settings (KerbalVRConfig node in settings.cfg) ---
-		public static bool vrDisableRealWindows = true;
+		public static bool vrDisableRealWindows = false;
+		public static bool vrRealWindowsStereo = true;      // draw RealWindows once per eye (see RealWindowsStereo)
+		public static bool vrResetAudio = true;             // restart the game's sound output shortly after VR starts
 		public static bool vrDisableTufx = false;
 		public static bool vrDisableGodrays = true;
 		public static bool vrDisableSunflare = true;
@@ -29,7 +31,7 @@ namespace KerbalVR
 
 		public static readonly string[] boolSettingNames =
 		{
-			nameof(vrDisableRealWindows), nameof(vrDisableTufx), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
+			nameof(vrDisableRealWindows), nameof(vrRealWindowsStereo), nameof(vrResetAudio), nameof(vrDisableTufx), nameof(vrDisableGodrays), nameof(vrDisableSunflare), nameof(vrLowOcean),
 			nameof(vrDisableReflectionUpdates), nameof(vrDisableSSR), nameof(vrDisableParallaxScaledShadows),
 		};
 
@@ -74,7 +76,12 @@ namespace KerbalVR
 			bool changed = running != vrOn;
 			vrOn = running;
 
-			Step("RealWindows", () => RealWindows(running && vrDisableRealWindows));
+			if (changed)
+			{
+				Step("RealWindows stereo", () => RealWindowsStereo.OnVrChanged(running));
+				if (running) VrAudio.ScheduleReset();
+			}
+			Step("RealWindows", () => RealWindows(running && (vrDisableRealWindows || RealWindowsStereo.Failed)));
 			Step("TUFX", () => Tufx(running && vrDisableTufx));
 			Step("Scatterer godrays", () => Godrays(running && vrDisableGodrays));
 			Step("Scatterer sunflare", () => Sunflare(running && vrDisableSunflare));
@@ -102,6 +109,7 @@ namespace KerbalVR
 		public static void OnSceneLoaded()
 		{
 			oceanLow = false;
+			RealWindowsStereo.OnSceneLoaded();
 		}
 
 		static void Step(string name, Action action)
