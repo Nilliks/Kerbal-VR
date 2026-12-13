@@ -262,6 +262,9 @@ namespace KerbalVR
 			{
 				Utils.LogError("Switching VR off before disconnecting failed: " + e);
 				IsVrRunning = false;
+				// make sure the 2D settings and the menus still come back
+				try { VrQuality.SetVrRunning(false); } catch (Exception e2) { Utils.LogError(e2.ToString()); }
+				try { UISystem.Instance.VRRunningChanged(false); } catch (Exception e2) { Utils.LogError(e2.ToString()); }
 			}
 
 			IsVrInitialized = false;
