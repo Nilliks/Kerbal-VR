@@ -326,6 +326,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool noFalling = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaNoFalling, " No falling over outside (the kerbal doesn't tumble from bumps)");
+			if (noFalling != KerbalVR_EvaBody.vrEvaNoFalling)
+			{
+				KerbalVR_EvaBody.vrEvaNoFalling = noFalling;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Walking speed outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaWalkSpeed * 100)}%");
 			float walkSpeed = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaWalkSpeed, KerbalVR_EvaBody.MinSpeedScale, KerbalVR_EvaBody.MaxSpeedScale) * 10.0f) / 10.0f;
 			if (!Mathf.Approximately(walkSpeed, KerbalVR_EvaBody.vrEvaWalkSpeed))
@@ -479,6 +486,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
+				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values["iva"] = HandProfileManager.Instance.ivaProfile;

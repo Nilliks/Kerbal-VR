@@ -24,6 +24,7 @@ namespace KerbalVR
 		public static bool vrEvaKeepUpright = true;  // don't let the walking and running animation tilt the view
 		public static float vrEvaWalkSpeed = 1.0f;   // multipliers on the kerbal's own speeds, first-person VR only
 		public static float vrEvaRunSpeed = 1.0f;
+		public static bool vrEvaNoFalling = true;    // the kerbal doesn't tumble over (ragdoll) from bumps and trips
 		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
 
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
@@ -38,6 +39,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrHelmetScale), ref vrHelmetScale);
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
+			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
 			node.TryGetValue(nameof(vrEvaWalkSpeed), ref vrEvaWalkSpeed);
 			node.TryGetValue(nameof(vrEvaRunSpeed), ref vrEvaRunSpeed);
 			vrEvaWalkSpeed = Mathf.Clamp(vrEvaWalkSpeed, MinSpeedScale, MaxSpeedScale);
@@ -79,6 +81,28 @@ namespace KerbalVR
 			{
 				m_uprightHooked = true;
 				Camera.onPreCull += OnCameraPreCull;
+			}
+		}
+
+		bool m_stumbleChanged;
+		float m_stumbleThreshold;
+
+		// The game knocks the kerbal over when it hits something harder than stumbleThreshold.  In the headset that
+		// throws the whole view around, so while this option is on the threshold is out of reach.
+		void UpdateNoFalling(bool active)
+		{
+			bool change = active && vrEvaNoFalling;
+			if (change && !m_stumbleChanged)
+			{
+				m_stumbleChanged = true;
+				m_stumbleThreshold = m_eva.stumbleThreshold;
+				m_eva.stumbleThreshold = 1.0e9f;
+				Utils.Log($"EVA: falling over switched off for this kerbal (stumble threshold was {m_stumbleThreshold})");
+			}
+			else if (!change && m_stumbleChanged)
+			{
+				m_stumbleChanged = false;
+				m_eva.stumbleThreshold = m_stumbleThreshold;
 			}
 		}
 
@@ -146,6 +170,7 @@ namespace KerbalVR
 
 				m_activeNow = active;
 				UpdateSpeeds(active);
+				UpdateNoFalling(active);
 				KeepUpright();
 
 				if (!hideBody && !realisticHelmet && m_forcedOff.Count == 0 && m_helmet == null && m_nearClipCamera == null) return;
@@ -462,7 +487,7 @@ namespace KerbalVR
 			}
 			m_forcedOff.Clear();
 			m_activeNow = false;
-			if (m_eva != null) UpdateSpeeds(false);
+			if (m_eva != null) { UpdateSpeeds(false); UpdateNoFalling(false); }
 			RestoreNearClip();
 			if (m_helmet != null) m_helmet.SetActive(false);
 		}
