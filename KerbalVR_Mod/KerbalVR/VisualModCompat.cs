@@ -15,6 +15,7 @@ namespace KerbalVR
 		public static void PatchAll(Harmony harmony)
 		{
 			PatchScattererNullCommandBufferRemoval(harmony);
+			VrModSwitches.PatchScattererGodrays(harmony);
 			RealWindowsStereo.Patch(harmony);
 		}
 

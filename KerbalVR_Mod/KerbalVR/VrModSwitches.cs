@@ -304,19 +304,162 @@ namespace KerbalVR
 			return instance;
 		}
 
+		// Scatterer's godrays ("light shafts") are drawn by one RaymarchedGodraysRenderer per planet, sitting on the
+		// camera.  Each frame it queues a drawing list on the camera that makes the picture of the shafts and hands it
+		// to the sky, cloud and ocean materials, which were told once, by shader keywords, to use it.
+		//
+		// Simply disabling that component is not a clean "off" in VR: after the right eye the left eye's drawing list is
+		// still attached to the camera, so it keeps running with the settings of the moment it was frozen and keeps
+		// handing out a picture that no longer follows the head.  So instead the component is told to skip its work,
+		// its lists are taken off the camera, and the materials are switched to the same "no godrays" keywords
+		// Scatterer itself uses when godrays are off in its settings.  Nothing in Scatterer's settings is written.
+		static bool godraysPatched;
+		static FieldInfo godraysCameraField, godraysBuffersField, flipField, flopField, orderedMapField, orderedBuffersField;
+		static MethodInfo reinitAllMaterials;
+		static bool godraysCleanupFailed;
+
+		public static void PatchScattererGodrays(Harmony harmony)
+		{
+			try
+			{
+				Type renderer = FindType("Scatterer.RaymarchedGodraysRenderer");
+				Type skyNode = FindType("Scatterer.SkyNode");
+				Type ordered = FindType("Scatterer.OrderedAfterForwardOpaqueCommandBuffer");
+				if (renderer == null || skyNode == null || ordered == null) return;
+
+				godraysCameraField = AccessTools.Field(renderer, "targetCamera");
+				godraysBuffersField = AccessTools.Field(renderer, "godraysCommandBuffer");
+				MethodInfo preCull = AccessTools.Method(renderer, "OnPreCull");
+				MethodInfo postRender = AccessTools.Method(renderer, "OnPostRender");
+				MethodInfo initGodrays = AccessTools.Method(skyNode, "InitGodraysUniforms");
+				reinitAllMaterials = AccessTools.Method(skyNode, "ReinitAllMaterials");
+				orderedMapField = AccessTools.Field(ordered, "CameraToOrderedCommandBuffer");
+				orderedBuffersField = AccessTools.Field(ordered, "buffers");
+				if (godraysCameraField == null || godraysBuffersField == null || preCull == null || postRender == null ||
+					initGodrays == null || reinitAllMaterials == null || orderedMapField == null || orderedBuffersField == null)
+				{
+					Utils.LogWarning("This Scatterer version is laid out differently: its godrays are left alone in VR");
+					return;
+				}
+				flipField = AccessTools.Field(godraysBuffersField.FieldType, "flip");
+				flopField = AccessTools.Field(godraysBuffersField.FieldType, "flop");
+				if (flipField == null || flopField == null) return;
+
+				harmony.Patch(preCull, prefix: new HarmonyMethod(AccessTools.Method(typeof(VrModSwitches), nameof(GodraysPreCullPrefix))));
+				harmony.Patch(postRender, postfix: new HarmonyMethod(AccessTools.Method(typeof(VrModSwitches), nameof(GodraysPostRenderPostfix))));
+				harmony.Patch(initGodrays, prefix: new HarmonyMethod(AccessTools.Method(typeof(VrModSwitches), nameof(GodraysKeywordsPrefix))));
+				godraysPatched = true;
+				Utils.Log("Patched Scatterer godrays for VR");
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Failed to patch Scatterer godrays: " + e);
+			}
+		}
+
+		// off: the component does nothing at all
+		static bool GodraysPreCullPrefix()
+		{
+			return !godraysOff;
+		}
+
+		// off: every material that would show godrays is set up the way Scatterer sets it up without them
+		static bool GodraysKeywordsPrefix(Material mat)
+		{
+			if (!godraysOff || mat == null) return true;
+			mat.DisableKeyword("GODRAYS_RAYMARCHED");
+			mat.DisableKeyword("GODRAYS_LEGACY");
+			mat.DisableKeyword("RAYMARCHED_GODRAYS_CLOUDS_TERRAIN_ON");
+			mat.DisableKeyword("RAYMARCHED_GODRAYS_CLOUDS_ON");
+			mat.DisableKeyword("RAYMARCHED_GODRAYS_TERRAIN_ON");
+			mat.EnableKeyword("RAYMARCHED_GODRAYS_OFF");
+			mat.EnableKeyword("GODRAYS_OFF");
+			mat.SetFloat("godraysSoftwareSwitch", 0f);
+			return false;
+		}
+
+		// on, in VR: Scatterer keeps the left eye's drawing list queued for the right eye as well, so it ran again there
+		// with the right eye's settings and spoiled the left eye's picture from the frame before (and cost twice the
+		// time).  Take the left eye's list out of the queue once the left eye is drawn.
+		static void GodraysPostRenderPostfix(object __instance)
+		{
+			if (godraysCleanupFailed) return;
+			try
+			{
+				var camera = godraysCameraField.GetValue(__instance) as Camera;
+				if (camera == null || camera.stereoActiveEye != Camera.MonoOrStereoscopicEye.Left) return;
+				var left = flopField.GetValue(godraysBuffersField.GetValue(__instance)) as UnityEngine.Rendering.CommandBuffer;
+				if (left == null) return;
+
+				camera.RemoveCommandBuffer(UnityEngine.Rendering.CameraEvent.AfterForwardOpaque, left);
+				RemoveFromScattererQueue(camera, left);
+			}
+			catch (Exception e)
+			{
+				godraysCleanupFailed = true;
+				Utils.LogError("Scatterer godrays clean-up failed, leaving them as they are: " + e);
+			}
+		}
+
+		static void RemoveFromScattererQueue(Camera camera, UnityEngine.Rendering.CommandBuffer buffer)
+		{
+			if (!(orderedMapField.GetValue(null) is IDictionary map) || !map.Contains(camera)) return;
+			var queue = map[camera] as UnityEngine.Object;
+			if (queue == null) return;
+			if (orderedBuffersField.GetValue(queue) is SortedList<int, List<UnityEngine.Rendering.CommandBuffer>> lists)
+			{
+				foreach (List<UnityEngine.Rendering.CommandBuffer> list in lists.Values) list.Remove(buffer);
+			}
+		}
+
 		static void Godrays(bool off)
 		{
-			if (off == godraysOff && !off) return;
+			if (!godraysPatched || off == godraysOff) return;
 
 			Type type = FindType("Scatterer.RaymarchedGodraysRenderer");
-			if (type == null) return;
+			Type skyNodeType = FindType("Scatterer.SkyNode");
+			if (type == null || skyNodeType == null) return;
 
 			godraysOff = off;
-			SetBehavioursEnabled(type, !off);
-			if (off)
+			int renderers = 0, planets = 0;
+			foreach (UnityEngine.Object obj in Resources.FindObjectsOfTypeAll(type))
 			{
-				Shader.SetGlobalTexture("_godrayDepthTexture", Texture2D.blackTexture);
+				if (!(obj is Behaviour behaviour) || !behaviour.gameObject.scene.IsValid()) continue;
+				renderers++;
+				behaviour.enabled = true; // earlier versions of this switch disabled it
+				if (!off) continue;
+
+				// nothing of it may stay on the camera
+				var camera = godraysCameraField.GetValue(obj) as Camera;
+				object buffers = godraysBuffersField.GetValue(obj);
+				foreach (FieldInfo field in new[] { flipField, flopField })
+				{
+					var buffer = field.GetValue(buffers) as UnityEngine.Rendering.CommandBuffer;
+					if (camera == null || buffer == null) continue;
+					camera.RemoveCommandBuffer(UnityEngine.Rendering.CameraEvent.AfterForwardOpaque, buffer);
+					RemoveFromScattererQueue(camera, buffer);
+				}
 			}
+			if (off) Shader.SetGlobalTexture("_godrayDepthTexture", Texture2D.blackTexture);
+
+			// have every planet set its materials up again; the keyword patch above decides which way
+			foreach (UnityEngine.Object obj in Resources.FindObjectsOfTypeAll(skyNodeType))
+			{
+				if (!(obj is Behaviour skyNode) || !skyNode.gameObject.scene.IsValid()) continue;
+				if (!Traverse.Create(skyNode).Field("atmosphereShadersInitiated").GetValue<bool>()) continue;
+				try
+				{
+					reinitAllMaterials.Invoke(skyNode, null);
+					planets++;
+				}
+				catch (Exception e)
+				{
+					Utils.LogWarning("Scatterer materials of one planet could not be set up again: " + (e.InnerException ?? e).Message);
+				}
+			}
+			Utils.Log(off
+				? $"Scatterer godrays switched off for VR ({renderers} renderers, materials of {planets} planets set up without them)"
+				: $"Scatterer godrays restored ({renderers} renderers, materials of {planets} planets set up with them)");
 		}
 
 		static void Sunflare(bool off)
