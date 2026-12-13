@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -22,14 +23,17 @@ namespace KerbalVR
 
 			if (XRSettings.enabled)
 			{
-				Core.InitSteamVRInput();
-				SteamVR.Initialize();
-				HardwareUtils.Init();
-
-				// for whatever reason, enabling VR mode during loading makes it super slow (vsync maybe?)
-				XRSettings.enabled = false;
-
+				InitVR();
 				ApplyPatches();
+			}
+			else if (CanStartVRLater())
+			{
+				// SteamVR (or the headset) wasn't ready when the game booted.  Rather than requiring a restart,
+				// keep trying to bring the VR device up for as long as the game is on the loading screen.
+				// Some of the patches affect part and prop loading, so they need to be in place right away.
+				Utils.Log("VR was not active at startup; will keep trying to start it until loading finishes");
+				ApplyPatches();
+				StartCoroutine(WaitForVR());
 			}
 			else
 			{
@@ -57,9 +61,79 @@ namespace KerbalVR
 			m_vrToggle = new KeyBinding(toggleKey);
 		}
 
+		const string OpenVRDeviceName = "OpenVR";
+		const string HarmonyId = "KerbalVR";
+		const float VRRetryIntervalSeconds = 5.0f;
+
+		private static void InitVR()
+		{
+			Core.InitSteamVRInput();
+			SteamVR.Initialize();
+			HardwareUtils.Init();
+
+			// for whatever reason, enabling VR mode during loading makes it super slow (vsync maybe?)
+			XRSettings.enabled = false;
+		}
+
+		// True if Unity VR is installed (vrinstaller was run) and the player didn't explicitly ask for a non-VR session
+		private static bool CanStartVRLater()
+		{
+			if (!XRSettings.supportedDevices.Any(device => string.Equals(device, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase)))
+			{
+				return false;
+			}
+
+			string[] args = Environment.GetCommandLineArgs();
+			for (int i = 0; i < args.Length - 1; i++)
+			{
+				if (string.Equals(args[i], "-vrmode", StringComparison.OrdinalIgnoreCase) &&
+					string.Equals(args[i + 1], "none", StringComparison.OrdinalIgnoreCase))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		private IEnumerator WaitForVR()
+		{
+			// Everything else in the mod sets itself up when loading finishes, based on whether VR is enabled at that point.
+			// So the VR device has until the end of the loading screen to show up.
+			while (HighLogic.LoadedScene == GameScenes.LOADING)
+			{
+				XRSettings.LoadDeviceByName(OpenVRDeviceName);
+
+				// the device is loaded at the start of the next frame
+				yield return null;
+				yield return null;
+
+				if (string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase))
+				{
+					XRSettings.enabled = true;
+					yield return null;
+
+					if (XRSettings.enabled)
+					{
+						Utils.Log("VR device started during loading");
+						InitVR();
+						break;
+					}
+				}
+
+				yield return new WaitForSecondsRealtime(VRRetryIntervalSeconds);
+			}
+
+			if (!Core.IsVrEnabled)
+			{
+				Utils.Log("VR did not start before loading finished; continuing without VR");
+				new Harmony(HarmonyId).UnpatchAll(HarmonyId);
+			}
+		}
+
 		private static void ApplyPatches()
 		{
-			var harmony = new Harmony("KerbalVR");
+			var harmony = new Harmony(HarmonyId);
 			harmony.PatchAll(Assembly.GetExecutingAssembly());
 			CameraFOVPatch.PatchAll(harmony);
 		}

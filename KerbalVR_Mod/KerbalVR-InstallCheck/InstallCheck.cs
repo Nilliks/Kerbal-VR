@@ -139,6 +139,12 @@ namespace InstallCheck
 			{
 				Alert(message);
 			}
+			else if (assemblyVersion > goodVersions.Max())
+			{
+				// A release newer than anything we know about.  Recent versions of these mods ship their own VR support,
+				// so let the player try it instead of refusing to run.
+				Warn(assemblyName, $"{assemblyName} version {assemblyVersion} is newer than the latest version KerbalVR was tested with ({goodVersions.Max()}).  It may work fine, or it may have rendering problems in VR.");
+			}
 			else
 			{
 				Alert($"Unsupported {assemblyName} version {assemblyVersion}");
@@ -215,6 +221,21 @@ namespace InstallCheck
 			{
 				Alert(errorMessage);
 			}
+		}
+
+		private static void Warn(string subject, string message)
+		{
+			Debug.LogWarning($"[KerbalVR] - {message}");
+
+			var dialog = new MultiOptionDialog(
+				"KerbalVRWarning" + subject,
+				$"{message}\n\nIf you see problems in VR, please mention this version when reporting them.",
+				"KerbalVR Warning",
+				HighLogic.UISkin,
+				new DialogGUIButton("Continue", () => { }, true),
+				new DialogGUIButton("Quit", Application.Quit));
+
+			PopupDialog.SpawnPopupDialog(dialog, true, HighLogic.UISkin);
 		}
 
 		private static void Alert(string message)
