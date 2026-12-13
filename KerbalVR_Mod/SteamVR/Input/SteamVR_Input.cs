@@ -145,6 +145,16 @@ namespace Valve.VR
         /// Initialize our dictionaries of action / action set names.
         /// Setup the tracking space universe origin
         /// </summary>
+        /// <summary>
+        /// KerbalVR: called when the connection to SteamVR is closed while the game keeps running.  Actions go back to
+        /// reporting default values without calling into SteamVR, exactly as before SteamVR was first started.
+        /// </summary>
+        public static void MarkUninitialized()
+        {
+            initialized = false;
+            initializing = false;
+        }
+
         public static void Initialize(bool force = false)
         {
             if (initialized == true && force == false)

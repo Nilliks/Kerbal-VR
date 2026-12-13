@@ -84,6 +84,7 @@ namespace KerbalVR
 		{
 			IsVrEnabled = true;
 			SteamVR_Actions.PreInitialize();
+			InstallSteamVrQuitHandling();
 		}
 
 		/// <summary>
@@ -94,7 +95,8 @@ namespace KerbalVR
 			try
 			{
 				SteamVR_Input.IdentifyActionsFile();
-				SteamVR_Input.Initialize();
+				// after a reconnect every action handle has to be fetched again from the new SteamVR
+				SteamVR_Input.Initialize(hasConnectedBefore);
 
 				// Components created before SteamVR was up may have asked for it already and failed, which makes the
 				// SteamVR plugin disable itself.  Setting this turns it back on and initializes it.
@@ -105,7 +107,10 @@ namespace KerbalVR
 					throw new Exception($"SteamVR failed to initialize.  SteamVR.InitializedState: {SteamVR.initializedState}");
 				}
 
-				HardwareUtils.Init();
+				if (!hasConnectedBefore)
+				{
+					HardwareUtils.Init();
+				}
 			}
 			catch (Exception e)
 			{
@@ -120,13 +125,191 @@ namespace KerbalVR
 				return false;
 			}
 
+			if (hasConnectedBefore)
+			{
+				// make SteamVR hear about the action sets again
+				SetActionSetActive("default", false);
+				SetActionSetActive("flight", false);
+			}
 			SetActionSetActive("default", true);
 			//ActivateActionSet("editor");
 			SetActionSetActive("flight", true);
 			//ActivateActionSet("EVA");
 
 			IsVrInitialized = true;
+			hasConnectedBefore = true;
 			return true;
+		}
+
+		private static bool hasConnectedBefore;
+		private static bool steamVrQuitPending;
+		private static float blockQuitUntil = -1.0f;
+		private static float nextEventPollTime;
+		private static bool quitGuardInstalled;
+
+		static bool IsOpenVrDeviceLoaded()
+		{
+			return string.Equals(XRSettings.loadedDeviceName, OpenVRDeviceName, StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Hooks up what keeps the game alive when SteamVR is closed.  Safe to call before SteamVR is running.
+		/// </summary>
+		public static void InstallSteamVrQuitHandling()
+		{
+			SteamVR_Behaviour.quitHandler = OnSteamVrQuit;
+			if (!quitGuardInstalled)
+			{
+				quitGuardInstalled = true;
+				Application.wantsToQuit += OnWantsToQuit;
+			}
+		}
+
+		// SteamVR asks every program that uses it to close when it shuts down.  The stock behaviour is to close the game.
+		private static void OnSteamVrQuit(VREvent_t vrEvent)
+		{
+			if (steamVrQuitPending) return;
+			steamVrQuitPending = true;
+			blockQuitUntil = Time.realtimeSinceStartup + 15.0f;
+			Utils.Log("SteamVR is closing: switching the game back to the monitor instead of closing it");
+			try
+			{
+				// tells SteamVR we heard it, which gives a little more time before it gives up on us
+				var system = OpenVR.System;
+				if (system != null) system.AcknowledgeQuit_Exiting();
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("AcknowledgeQuit_Exiting failed: " + e.Message);
+			}
+		}
+
+		private static bool OnWantsToQuit()
+		{
+			if (Time.realtimeSinceStartup < blockQuitUntil)
+			{
+				Utils.Log("Ignored a request to close the game that arrived right after SteamVR closed");
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Called every frame.  Watches for SteamVR closing while the game is on the monitor (nothing else reads
+		/// SteamVR's messages then), and finishes a pending disconnect.
+		/// </summary>
+		public static void UpdateConnection()
+		{
+			if (!IsVrEnabled) return;
+
+			if (!steamVrQuitPending && IsVrInitialized && !SteamVR.active && Time.realtimeSinceStartup >= nextEventPollTime)
+			{
+				nextEventPollTime = Time.realtimeSinceStartup + 0.25f;
+				try
+				{
+					if (IsOpenVrDeviceLoaded())
+					{
+						var system = OpenVR.System;
+						if (system != null)
+						{
+							var vrEvent = new VREvent_t();
+							uint size = (uint)Marshal.SizeOf(typeof(VREvent_t));
+							for (int i = 0; i < 64 && system.PollNextEvent(ref vrEvent, size); i++)
+							{
+								if ((EVREventType)vrEvent.eventType == EVREventType.VREvent_Quit)
+								{
+									OnSteamVrQuit(vrEvent);
+									break;
+								}
+							}
+						}
+					}
+				}
+				catch (Exception e)
+				{
+					Utils.LogError("Reading SteamVR messages failed: " + e.Message);
+				}
+			}
+
+			if (steamVrQuitPending)
+			{
+				steamVrQuitPending = false;
+				DisconnectVr();
+				ShowMessage("SteamVR was closed.  The game is back on the monitor; switch VR on again when SteamVR is ready.", 10.0f);
+			}
+		}
+
+		/// <summary>
+		/// Switches the game to the monitor and lets go of SteamVR completely, as if VR had never been started in this
+		/// session.  The next time VR is switched on it starts from scratch.
+		/// </summary>
+		public static bool DisconnectVr()
+		{
+			if (isStartingVr)
+			{
+				// the start-up routine sees this and stops by itself
+				vrRunningDesired = false;
+				Utils.Log("VR is still starting; it was told to stop");
+				return false;
+			}
+
+			try
+			{
+				vrRunningDesired = false;
+				UpdateVrRunning();
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Switching VR off before disconnecting failed: " + e);
+				IsVrRunning = false;
+			}
+
+			IsVrInitialized = false;
+			try
+			{
+				SteamVR.enabled = false;
+				SteamVR_Input.MarkUninitialized();
+				if (IsOpenVrDeviceLoaded())
+				{
+					XRSettings.enabled = false;
+					XRSettings.LoadDeviceByName("None");
+				}
+				Utils.Log("Disconnected from SteamVR");
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Disconnecting from SteamVR failed: " + e);
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Full restart of the VR connection, for when the headset went to sleep or SteamVR lost it.
+		/// </summary>
+		public static void RestartVr()
+		{
+			if (!IsVrEnabled || isStartingVr || isRestartingVr) return;
+			FirstPersonKerbalAddon.Instance.StartCoroutine(RestartVrRoutine());
+		}
+
+		private static bool isRestartingVr;
+		public static bool IsVrBusy => isStartingVr || isRestartingVr;
+
+		private static IEnumerator RestartVrRoutine()
+		{
+			isRestartingVr = true;
+			try
+			{
+				ShowMessage("Restarting VR...");
+				DisconnectVr();
+				// the VR device is unloaded at the start of the next frame; give SteamVR a moment to notice
+				yield return new WaitForSecondsRealtime(3.0f);
+			}
+			finally
+			{
+				isRestartingVr = false;
+			}
+			SetVrRunningDesired(true);
 		}
 
 		private static void ShowMessage(string message, float duration = 8.0f)

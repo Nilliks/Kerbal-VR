@@ -42,9 +42,11 @@ namespace KerbalVR
 
 		GameObject m_helmet;          // our copy, a child of the headset camera
 		Vector3 m_helmetCentre;       // middle of the helmet in the copy's own space
-		Vector3 m_helmetBaseScale;
 		Quaternion m_helmetRotation;
 		float m_builtScale = -1;
+		float m_builtCameraScale = -1;
+		int m_helmetLayer;
+		bool m_layerWarned;
 		bool m_helmetFailed;
 
 		Camera m_nearClipCamera;
@@ -136,9 +138,6 @@ namespace KerbalVR
 				return;
 			}
 
-			Camera camera = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-			if (camera == null) return;
-
 			if (m_helmet == null)
 			{
 				try
@@ -154,29 +153,54 @@ namespace KerbalVR
 				if (m_helmet == null) return;
 			}
 
-			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale))
+			Camera camera = PickCamera();
+			if (camera == null) return;
+
+			// the camera's parents carry the VR world size setting; cancel it so the helmet keeps its real size
+			float cameraScale = Mathf.Max(0.0001f, camera.transform.lossyScale.x);
+			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale) || !Mathf.Approximately(m_builtCameraScale, cameraScale))
 			{
-				// the camera's parent carries the VR world size setting; cancel it so the helmet keeps its real size
 				m_builtScale = vrHelmetScale;
+				m_builtCameraScale = cameraScale;
 				Transform t = m_helmet.transform;
 				t.SetParent(camera.transform, false);
 				t.localRotation = m_helmetRotation;
-				t.localScale = m_helmetBaseScale * vrHelmetScale;
-				t.localPosition = HeadCentreFromEyes - t.localRotation * Vector3.Scale(t.localScale, m_helmetCentre);
+				t.localScale = Vector3.one * (vrHelmetScale / cameraScale);
+				t.localPosition = HeadCentreFromEyes / cameraScale - t.localRotation * Vector3.Scale(t.localScale, m_helmetCentre);
 			}
 
 			if (!m_helmet.activeSelf) m_helmet.SetActive(true);
 
+			if (m_nearClipCamera != null && m_nearClipCamera != camera) RestoreNearClip();
+
+			// anything above our own value means the game set it again (it does on a view change): remember that one
 			if (camera.nearClipPlane > HelmetNearClip)
 			{
-				if (m_nearClipCamera == null)
+				if (m_nearClipCamera == null || !Mathf.Approximately(camera.nearClipPlane, m_savedNearClip))
 				{
-					m_nearClipCamera = camera;
-					m_savedNearClip = camera.nearClipPlane;
-					Utils.Log($"Headset helmet: flight camera near clip {m_savedNearClip} -> {HelmetNearClip}");
+					Utils.Log($"Headset helmet: near clip of camera '{camera.name}' {camera.nearClipPlane} -> {HelmetNearClip}");
 				}
+				m_nearClipCamera = camera;
+				m_savedNearClip = camera.nearClipPlane;
 				camera.nearClipPlane = HelmetNearClip;
 			}
+		}
+
+		// Through The Eyes moves the kerbal to a layer that the cockpit camera draws in first person, so the camera
+		// that has to see the helmet is whichever one draws the layer the copy is on.
+		Camera PickCamera()
+		{
+			int layerBit = 1 << m_helmetLayer;
+			Camera internalCamera = InternalCamera.Instance != null ? InternalCamera.Instance.GetComponent<Camera>() : null;
+			if (internalCamera != null && internalCamera.isActiveAndEnabled && (internalCamera.cullingMask & layerBit) != 0) return internalCamera;
+
+			Camera flightCamera = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			if (flightCamera != null && (flightCamera.cullingMask & layerBit) == 0 && !m_layerWarned)
+			{
+				m_layerWarned = true;
+				Utils.LogWarning($"Headset helmet: no camera found that draws layer {m_helmetLayer}; using the flight camera");
+			}
+			return flightCamera;
 		}
 
 		void BuildHelmetCopy()
@@ -196,6 +220,7 @@ namespace KerbalVR
 			bool haveBounds = false;
 			Bounds bounds = new Bounds();
 			int copied = 0;
+			var names = new System.Text.StringBuilder();
 
 			foreach (Renderer renderer in m_helmetRenderers)
 			{
@@ -231,6 +256,8 @@ namespace KerbalVR
 
 				if (haveBounds) bounds.Encapsulate(renderer.bounds); else { bounds = renderer.bounds; haveBounds = true; }
 				copied++;
+				m_helmetLayer = piece.layer;
+				names.Append(renderer.name).Append(renderer is SkinnedMeshRenderer ? " (skinned), " : ", ");
 			}
 
 			if (copied == 0)
@@ -242,13 +269,12 @@ namespace KerbalVR
 			}
 
 			m_helmetCentre = root.transform.InverseTransformPoint(bounds.center);
-			m_helmetBaseScale = Vector3.one;
 			// the helmet faces the way the kerbal faces; on the headset that becomes straight ahead
 			m_helmetRotation = Quaternion.Inverse(m_eva.transform.rotation) * source.rotation;
 			m_builtScale = -1;
 			m_helmet = root;
 
-			Utils.Log($"Headset helmet built from {copied} pieces; kerbal helmet size {bounds.size.x:0.00} x {bounds.size.y:0.00} x {bounds.size.z:0.00} m");
+			Utils.Log($"Headset helmet built from {copied} pieces; kerbal helmet size {bounds.size.x:0.00} x {bounds.size.y:0.00} x {bounds.size.z:0.00} m; layer {m_helmetLayer}; pieces: {names}");
 		}
 
 		// ---------------- putting things back ----------------

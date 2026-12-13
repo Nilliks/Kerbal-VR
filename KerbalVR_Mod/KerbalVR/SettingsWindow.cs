@@ -32,6 +32,7 @@ namespace KerbalVR
 		Vector2 m_scroll;
 		string[] m_handProfileNames;
 		bool m_layoutVrRunning;
+		bool m_layoutCanRestart;
 		bool m_layoutShowFps;
 		bool m_layoutAuto;
 		float m_pendingScatterRange = -1;
@@ -104,6 +105,7 @@ namespace KerbalVR
 			if (Event.current.type == EventType.Layout)
 			{
 				m_layoutVrRunning = Core.IsVrRunning;
+				m_layoutCanRestart = Core.IsVrInitialized && !Core.IsVrBusy;
 				m_layoutShowFps = Core.IsVrRunning && VrQuality.MeasuredFps > 0;
 				m_layoutAuto = VrQuality.vrAutoResolution;
 			}
@@ -120,6 +122,11 @@ namespace KerbalVR
 			if (GUILayout.Button(Core.IsVrRunning ? "Switch VR off" : "Switch VR on"))
 			{
 				Core.SetVrRunningDesired(!Core.IsVrRunning);
+			}
+			if (m_layoutCanRestart && GUILayout.Button("Restart VR (use when the headset will not come back)"))
+			{
+				m_status = "Restarting VR";
+				Core.RestartVr();
 			}
 			if (!m_layoutVrRunning && GUILayout.Button("Open SteamVR (does not switch the game to VR)"))
 			{

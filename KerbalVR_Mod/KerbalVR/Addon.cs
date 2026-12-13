@@ -87,6 +87,7 @@ namespace KerbalVR
 
 		public void LateUpdate()
 		{
+			KerbalVR.Core.UpdateConnection();
 			VrAudio.Update();
 			VrMemoryLog.Update();
 			VrQuality.Update();
