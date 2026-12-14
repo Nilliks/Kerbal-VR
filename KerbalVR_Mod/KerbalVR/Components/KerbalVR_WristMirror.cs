@@ -65,7 +65,7 @@ namespace KerbalVR
 		// Moves the real mouse pointer to a spot in the game's window (pixels from the bottom left).
 		static void MoveMouse(Vector2 target)
 		{
-			if (s_mouseFailed) return;
+			if (s_mouseFailed || !MouseIsSafe(target)) return;
 			try
 			{
 				// Where the pointer is on the desktop and in the game are both known, so the difference is all it takes;
@@ -83,9 +83,19 @@ namespace KerbalVR
 			}
 		}
 
+		// The real mouse is only touched while the game is the focused window and the spot is inside it,
+		// so a click made in the headset can never land on another program or the desktop.
+		static bool MouseIsSafe(Vector2 spot)
+		{
+			return Application.isFocused
+				&& spot.x >= 0f && spot.y >= 0f && spot.x <= Screen.width - 1 && spot.y <= Screen.height - 1;
+		}
+
 		static void MouseButton(bool down)
 		{
 			if (s_mouseFailed) return;
+			// Letting go is always allowed, so a held button can't get stuck; pressing needs the pointer over the game.
+			if (down && !MouseIsSafe(Input.mousePosition)) return;
 			try
 			{
 				mouse_event(down ? MouseLeftDown : MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
