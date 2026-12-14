@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace KerbalVR
 {
 	/// <summary>
-	/// Loads the native VR libraries from GameData/KerbalVR/PluginData, so they don't have to be copied into
+	/// Loads the native VR libraries (and two managed ones) from GameData/KerbalVR/PluginData, so they don't have to be copied into
 	/// KSP_x64_Data/Plugins by an installer.  Once a library is loaded in the process, later requests for it by
 	/// name (the SteamVR plugin's DllImport("openvr_api"), Unity loading its OpenVR device) get the loaded copy.
 	/// This must run before the OpenVR device is loaded, i.e. before VR is started for the first time.
@@ -26,7 +26,37 @@ namespace KerbalVR
 		// order matters: XRSDKOpenVR.dll depends on openvr_api.dll
 		static readonly string[] libraries = { "openvr_api.dll", "XRSDKOpenVR.dll" };
 
+		// managed libraries the SteamVR plugin needs that KSP does not ship; the installer used to copy them to KSP_x64_Data/Managed
+		static readonly string[] managedLibraries = { "System.Runtime.Serialization", "System.ServiceModel.Internals" };
+
 		static bool done;
+
+		public static string PluginDataPath
+		{
+			get
+			{
+				string pluginsPath = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+				return Path.GetFullPath(Path.Combine(pluginsPath, "..", "PluginData"));
+			}
+		}
+
+		static Assembly ResolveManaged(object sender, ResolveEventArgs args)
+		{
+			try
+			{
+				string name = new AssemblyName(args.Name).Name;
+				if (Array.IndexOf(managedLibraries, name) < 0) return null;
+				string path = Path.Combine(PluginDataPath, name + ".dll");
+				if (!File.Exists(path)) return null;
+				Utils.Log("NativeLoader: loading " + path);
+				return Assembly.LoadFrom(path);
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("NativeLoader: " + e);
+				return null;
+			}
+		}
 
 		public static void Load()
 		{
@@ -35,10 +65,12 @@ namespace KerbalVR
 
 			try
 			{
+				// only asked when the runtime can't find these in KSP_x64_Data/Managed
+				AppDomain.CurrentDomain.AssemblyResolve += ResolveManaged;
+
 				if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
 
-				string pluginsPath = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-				string pluginDataPath = Path.GetFullPath(Path.Combine(pluginsPath, "..", "PluginData"));
+				string pluginDataPath = PluginDataPath;
 
 				if (!File.Exists(Path.Combine(pluginDataPath, libraries[0])))
 				{

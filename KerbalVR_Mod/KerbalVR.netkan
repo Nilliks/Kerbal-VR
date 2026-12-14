@@ -1,0 +1,30 @@
+{
+    "spec_version": "v1.18",
+    "identifier": "KerbalVR",
+    "name": "Kerbal VR",
+    "abstract": "Fly in IVA and walk around in EVA in virtual reality (SteamVR). Windows only.",
+    "author": [ "Vivero", "JonnyOThan", "Nilliks" ],
+    "$kref": "#/ckan/github/Nilliks/Kerbal-VR",
+    "$vref": "#/ckan/ksp-avc",
+    "license": "MIT",
+    "ksp_version_min": "1.12.3",
+    "ksp_version_max": "1.12.99",
+    "tags": [ "plugin", "first-person", "crewed" ],
+    "depends": [
+        { "name": "ModuleManager" },
+        { "name": "Harmony2" },
+        { "name": "ThroughTheEyesOfaKerbal" },
+        { "name": "FreeIva" },
+        { "name": "RasterPropMonitor" },
+        { "name": "ASETProps" },
+        { "name": "ASETAvionics" },
+        { "name": "KSAIVAUpgrade" }
+    ],
+    "install": [
+        {
+            "find": "KerbalVR",
+            "install_to": "GameData"
+        }
+    ],
+    "x_netkan_comment": "DRAFT, not submitted. The mod enables Unity VR itself on first run by patching KSP_x64_Data/globalgamemanagers after asking the player. Check the license field and the dependency list against the release before submitting."
+}

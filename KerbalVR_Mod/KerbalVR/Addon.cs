@@ -50,10 +50,12 @@ namespace KerbalVR
 				Utils.Log("VR is installed but not started; it will start the first time VR mode is toggled on");
 				Core.PreInitVR();
 				ApplyPatches();
+				VrInstaller.CleanUp();
 			}
 			else
 			{
-				Utils.Log("VR is not enabled");
+				Utils.Log("VR is not enabled in the game files");
+				VrInstaller.OfferAtStartup();
 			}
 
 			GameEvents.onLevelWasLoaded.Add(OnLevelWasLoaded);
@@ -98,7 +100,15 @@ namespace KerbalVR
 
 			if (m_vrToggle.GetKeyDown() && GameSettings.MODIFIER_KEY.GetKey())
 			{
-				KerbalVR.Core.SetVrRunningDesired(!KerbalVR.Core.IsVrRunning);
+				if (!Core.IsVrEnabled && !Core.IsVrInstalled())
+				{
+					// VR is not enabled in the game files yet; offer to do that
+					VrInstaller.ShowPrompt();
+				}
+				else
+				{
+					KerbalVR.Core.SetVrRunningDesired(!KerbalVR.Core.IsVrRunning);
+				}
 			}
 		}
 
