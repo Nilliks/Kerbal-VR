@@ -415,6 +415,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Helmet glass in front of your face: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetGlass * 100)}%  (0 leaves the glass out)");
+			float helmetGlass = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetGlass, 0.0f, KerbalVR_EvaBody.MaxHelmetGlass) * 50.0f) / 50.0f;
+			if (!Mathf.Approximately(helmetGlass, KerbalVR_EvaBody.vrHelmetGlass))
+			{
+				KerbalVR_EvaBody.vrHelmetGlass = helmetGlass;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Helmet tilt: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetTilt)} degrees  (above 0 tips it forward, below 0 back)");
 			float helmetTilt = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetTilt, KerbalVR_EvaBody.MinHelmetTilt, KerbalVR_EvaBody.MaxHelmetTilt));
 			if (!Mathf.Approximately(helmetTilt, KerbalVR_EvaBody.vrHelmetTilt))
@@ -708,6 +716,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetForward)] = KerbalVR_EvaBody.vrHelmetForward.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrHelmetGlass)] = KerbalVR_EvaBody.vrHelmetGlass.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetTilt)] = KerbalVR_EvaBody.vrHelmetTilt.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetUp)] = KerbalVR_EvaBody.vrHelmetUp.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);

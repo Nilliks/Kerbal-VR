@@ -42,6 +42,13 @@ namespace KerbalVR
 		public const float MinHelmetForward = -0.05f, MaxHelmetForward = 0.20f;
 		public static float vrHelmetUp = 0.0f;
 		public const float MinHelmetUp = -0.15f, MaxHelmetUp = 0.15f;
+		// How much the glass in front of your face shows, 0 (no glass drawn) to 0.5.  The kerbal's own visor is a solid
+		// mirror from outside, so the headset helmet draws it as lightly tinted clear glass instead.
+		public static float vrHelmetGlass = 0.08f;
+		public const float MaxHelmetGlass = 0.5f;
+		readonly List<Renderer> m_glassRenderers = new List<Renderer>();
+		Material m_glassMaterial;
+		float m_builtGlass = float.NaN;
 		public static float vrHelmetTilt = 0.0f; // degrees; above 0 tips the top of the helmet forward
 		public const float MinHelmetTilt = -45.0f, MaxHelmetTilt = 45.0f;
 		float m_builtForward = float.NaN;
@@ -68,6 +75,8 @@ namespace KerbalVR
 			vrHelmetForward = Mathf.Clamp(vrHelmetForward, MinHelmetForward, MaxHelmetForward);
 			node.TryGetValue(nameof(vrHelmetUp), ref vrHelmetUp);
 			vrHelmetUp = Mathf.Clamp(vrHelmetUp, MinHelmetUp, MaxHelmetUp);
+			node.TryGetValue(nameof(vrHelmetGlass), ref vrHelmetGlass);
+			vrHelmetGlass = Mathf.Clamp(vrHelmetGlass, 0.0f, MaxHelmetGlass);
 			node.TryGetValue(nameof(vrHelmetTilt), ref vrHelmetTilt);
 			vrHelmetTilt = Mathf.Clamp(vrHelmetTilt, MinHelmetTilt, MaxHelmetTilt);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
@@ -472,6 +481,8 @@ namespace KerbalVR
 				if (m_helmet == null) return;
 			}
 
+			UpdateGlass();
+
 			Camera camera = PickCamera();
 			if (camera == null) return;
 
@@ -550,6 +561,36 @@ namespace KerbalVR
 			return FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
 		}
 
+		static readonly string[] GlassShaders = { "KSP/Alpha/Unlit Transparent", "Legacy Shaders/Transparent/Diffuse", "Unlit/Transparent", "Sprites/Default" };
+
+		Material GlassMaterial()
+		{
+			if (m_glassMaterial != null) return m_glassMaterial;
+			foreach (string name in GlassShaders)
+			{
+				Shader shader = Shader.Find(name);
+				if (shader == null) continue;
+				m_glassMaterial = new Material(shader);
+				m_glassMaterial.mainTexture = Texture2D.whiteTexture;
+				m_glassMaterial.renderQueue = 3100; // after the other see-through things in the scene
+				Utils.Log($"Headset helmet: glass uses shader '{name}'");
+				return m_glassMaterial;
+			}
+			Utils.LogWarning("Headset helmet: no see-through shader found, the glass is left out");
+			return null;
+		}
+
+		void UpdateGlass()
+		{
+			if (m_builtGlass == vrHelmetGlass) return;
+			m_builtGlass = vrHelmetGlass;
+			if (m_glassMaterial != null) m_glassMaterial.color = new Color(0.75f, 0.88f, 1.0f, vrHelmetGlass);
+			foreach (Renderer glass in m_glassRenderers)
+			{
+				if (glass != null) glass.enabled = vrHelmetGlass > 0.001f;
+			}
+		}
+
 		void BuildHelmetCopy()
 		{
 			Transform source = m_eva.helmetTransform;
@@ -560,6 +601,7 @@ namespace KerbalVR
 				return;
 			}
 
+			m_glassRenderers.Clear();
 			var root = new GameObject("KerbalVR headset helmet");
 			root.transform.position = source.position;
 			root.transform.rotation = source.rotation;
@@ -587,11 +629,8 @@ namespace KerbalVR
 				}
 				if (mesh == null) continue; // particles, lines and so on are not part of the helmet shell
 				// the wearer looks at the helmet from the inside, where an ordinary mesh has no surface
-				// (not the visor: from inside it would lie across the whole view, so it keeps its outside face only)
-				if (renderer.name.IndexOf("visor", StringComparison.OrdinalIgnoreCase) < 0)
-				{
-					mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
-				}
+				bool isVisor = renderer.name.IndexOf("visor", StringComparison.OrdinalIgnoreCase) >= 0;
+				mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
 
 				var piece = new GameObject(renderer.name);
 				// the same layer and camera as the hands, so a hand in front of the helmet is drawn in front of it
@@ -605,8 +644,25 @@ namespace KerbalVR
 				piece.AddComponent<MeshFilter>().sharedMesh = mesh;
 				MeshRenderer copy = piece.AddComponent<MeshRenderer>();
 				copy.sharedMaterials = renderer.sharedMaterials;
+				if (isVisor)
+				{
+					// from inside, the visor lies across the whole view: clear glass with a light tint in place of its mirror
+					Material glass = GlassMaterial();
+					if (glass != null)
+					{
+						var materials = new Material[renderer.sharedMaterials.Length];
+						for (int i = 0; i < materials.Length; i++) materials[i] = glass;
+						copy.sharedMaterials = materials;
+						copy.receiveShadows = false;
+						m_glassRenderers.Add(copy);
+					}
+					else
+					{
+						copy.enabled = false; // no see-through shader found: better no glass than a mirror over the eyes
+					}
+				}
 				copy.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-				copy.receiveShadows = renderer.receiveShadows;
+				if (!isVisor) copy.receiveShadows = renderer.receiveShadows;
 
 				// measured on the copy: a skinned renderer's own bounds are only a loose box around its bones
 				if (haveBounds) bounds.Encapsulate(copy.bounds); else { bounds = copy.bounds; haveBounds = true; }
@@ -627,6 +683,7 @@ namespace KerbalVR
 			// the helmet faces the way the kerbal faces; on the headset that becomes straight ahead
 			m_helmetRotation = Quaternion.Inverse(m_eva.transform.rotation) * source.rotation;
 			m_builtScale = -1;
+			m_builtGlass = float.NaN;
 			m_helmet = root;
 
 			Utils.Log($"Headset helmet built from {copied} pieces; kerbal helmet size {bounds.size.x:0.00} x {bounds.size.y:0.00} x {bounds.size.z:0.00} m; layer {m_helmetLayer}; pieces: {names}");
