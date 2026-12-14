@@ -18,6 +18,7 @@ namespace KerbalVR
 
 		public static bool Running { get; private set; }
 		public static bool CanUndo => snapshot != null && !Running;
+
 		public static string Status { get; private set; } = string.Empty;
 
 		const float SettleSeconds = 4.0f;   // changing the resolution or the clouds takes a moment to settle
@@ -87,10 +88,22 @@ namespace KerbalVR
 			if (Running) return;
 			if (!Core.IsVrRunning)
 			{
-				Status = "Switch VR on first: the tuning measures the frame rate in the headset.";
+				// the menu is on the monitor and VR switches off when the headset comes off, so wait for it to be back on
+				waitingForVr = true;
+				waitDeadline = Time.realtimeSinceStartup + 90.0f;
+				Running = true;
+				Status = "Put the headset on (or switch VR on): the tuning starts by itself when VR is running.";
 				return;
 			}
+			Begin();
+		}
 
+		static bool waitingForVr;
+		static float waitDeadline;
+
+		static void Begin()
+		{
+			waitingForVr = false;
 			snapshot = new Snapshot
 			{
 				renderScale = VrQuality.vrRenderScale,
@@ -125,6 +138,12 @@ namespace KerbalVR
 		{
 			if (!Running) return;
 			Running = false;
+			if (waitingForVr)
+			{
+				waitingForVr = false;
+				Status = "Tuning cancelled.";
+				return;
+			}
 			Status = $"Stopped at {lastFps:0} fps after {stepsTaken} changes.  Undo puts the old settings back.";
 		}
 
@@ -164,6 +183,18 @@ namespace KerbalVR
 		public static void Update()
 		{
 			if (!Running) return;
+
+			if (waitingForVr)
+			{
+				if (Core.IsVrRunning) Begin();
+				else if (Time.realtimeSinceStartup > waitDeadline)
+				{
+					waitingForVr = false;
+					Running = false;
+					Status = "VR did not come on, so nothing was tuned.";
+				}
+				return;
+			}
 
 			if (!Core.IsVrRunning)
 			{
