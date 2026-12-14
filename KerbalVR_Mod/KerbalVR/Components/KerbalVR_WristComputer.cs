@@ -828,27 +828,25 @@ namespace KerbalVR
 
 		void OpenKerbalMenu()
 		{
-			// the kerbal's own part menu holds the inventory
+			// The kerbal's own part menu holds the inventory, and whatever inventory mods (KIS, KAS) add to the
+			// kerbal.  It opens like any part menu, so it shows as the hologram above the screen.
 			try
 			{
-				Type controllerType = typeof(Part).Assembly.GetType("UIPartActionController");
-				object controller = null;
-				if (controllerType != null)
+				var controller = UIPartActionController.Instance;
+				if (controller == null || m_eva == null || m_eva.part == null)
 				{
-					PropertyInfo property = controllerType.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-					FieldInfo field = controllerType.GetField("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-					controller = property != null ? property.GetValue(null, null) : field != null ? field.GetValue(null) : null;
+					Utils.PostScreenMessage("The inventory can't be opened right now");
+					return;
 				}
-				MethodInfo spawn = controllerType != null ? controllerType.GetMethod("SpawnPartActionWindow", AnyMember, null, new[] { typeof(Part) }, null) : null;
-				if (controller != null && spawn != null)
+				controller.SelectPart(m_eva.part, false, false);
+				m_scrollToInventory = Time.unscaledTime + 2.0f;
+
+				bool kis = false;
+				foreach (PartModule module in m_eva.part.Modules)
 				{
-					spawn.Invoke(controller, new object[] { m_eva.part });
+					if (module != null && module.GetType().Name.IndexOf("KISInventory", StringComparison.OrdinalIgnoreCase) >= 0) kis = true;
 				}
-				else
-				{
-					Utils.LogWarning("Wrist computer: no way found to open the kerbal's menu");
-					Utils.PostScreenMessage("The inventory can't be opened from the wrist computer in this version of the game");
-				}
+				Utils.Log("Wrist computer opened the kerbal's menu for the inventory; KIS inventory on the kerbal: " + (kis ? "yes" : "no"));
 			}
 			catch (Exception e)
 			{

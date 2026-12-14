@@ -258,6 +258,23 @@ namespace KerbalVR
 				m_holoScroll = Vector2.zero;
 			}
 
+			if (m_scrollToInventory > 0 && m_eva != null)
+			{
+				if (Time.unscaledTime > m_scrollToInventory) m_scrollToInventory = -1;
+				for (int i = 0; i < controller.windows.Count; i++)
+				{
+					UIPartActionWindow window = controller.windows[i];
+					if (window == null || window.part != m_eva.part) continue;
+					float offset = InventoryOffset(window);
+					if (offset >= 0)
+					{
+						m_holoScroll.y = Mathf.Max(0, offset - 20);
+						m_scrollToInventory = -1;
+					}
+					break;
+				}
+			}
+
 			float maxX = Mathf.Max(0, across + 2 * HoloMargin - ViewW), maxY = Mathf.Max(0, tallest + 2 * HoloMargin - ViewH);
 			m_holoScroll.x = Mathf.Clamp(m_holoScroll.x, 0, maxX);
 			m_holoScroll.y = Mathf.Clamp(m_holoScroll.y, 0, maxY);
@@ -283,6 +300,23 @@ namespace KerbalVR
 		}
 
 		float m_scrollFraction = -1, m_viewFraction = 1;
+		float m_scrollToInventory = -1; // until this time, the box is moved to the inventory part of the kerbal's menu
+
+		// How far down its menu the inventory is, in canvas units from the menu's top; negative when it has none.
+		static float InventoryOffset(UIPartActionWindow window)
+		{
+			foreach (MonoBehaviour item in window.GetComponentsInChildren<MonoBehaviour>(false))
+			{
+				if (item == null || item.GetType().Name.IndexOf("Inventory", StringComparison.OrdinalIgnoreCase) < 0) continue;
+				RectTransform itemRect = item.transform as RectTransform;
+				if (itemRect == null) continue;
+				var corners = new Vector3[4];
+				itemRect.GetWorldCorners(corners); // 1 is the top left
+				float itemTop = window.transform.InverseTransformPoint(corners[1]).y;
+				return Mathf.Max(0, window.rectTransform.rect.yMax - itemTop);
+			}
+			return -1;
+		}
 		Transform m_scrollThumb;
 		bool m_moreAbove, m_moreBelow;
 		GameObject m_fadeTop, m_fadeBottom;
