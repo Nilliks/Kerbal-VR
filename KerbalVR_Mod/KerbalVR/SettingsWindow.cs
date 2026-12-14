@@ -415,6 +415,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Helmet tilt: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetTilt)} degrees  (above 0 tips it forward, below 0 back)");
+			float helmetTilt = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetTilt, KerbalVR_EvaBody.MinHelmetTilt, KerbalVR_EvaBody.MaxHelmetTilt));
+			if (!Mathf.Approximately(helmetTilt, KerbalVR_EvaBody.vrHelmetTilt))
+			{
+				KerbalVR_EvaBody.vrHelmetTilt = helmetTilt;
+				MarkDirty();
+			}
+
 			bool keepUpright = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaKeepUpright, " Keep the view upright while walking and running outside");
 			if (keepUpright != KerbalVR_EvaBody.vrEvaKeepUpright)
 			{
@@ -700,6 +708,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetForward)] = KerbalVR_EvaBody.vrHelmetForward.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrHelmetTilt)] = KerbalVR_EvaBody.vrHelmetTilt.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetUp)] = KerbalVR_EvaBody.vrHelmetUp.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
 				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
