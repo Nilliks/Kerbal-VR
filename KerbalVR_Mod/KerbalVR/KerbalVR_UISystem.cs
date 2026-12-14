@@ -377,6 +377,11 @@ namespace KerbalVR
 		// and for a short while after, the laser module steps aside and the game's own module takes over.
 		public static bool vrMouseTakesOver = true;
 		const float MouseHoldSeconds = 2.0f;
+		// While the mouse rests on something on the monitor's screen (reading a button before clicking it) it stays in
+		// charge for longer.  The change of module happens in the frame of a press, and Unity does not process that
+		// frame, so a click after the laser had taken over again would be lost and the buttons would already be hidden.
+		// Not without limit: a mouse left lying on a panel must not keep the laser switched off for good.
+		const float MouseOverUiHoldSeconds = 20.0f;
 		static Vector3 s_lastMousePosition;
 		static float s_lastMouseUse = -100.0f;
 		static int s_mouseFrame = -1;
@@ -397,7 +402,11 @@ namespace KerbalVR
 						s_lastMouseUse = Time.unscaledTime;
 					}
 				}
-				return Time.unscaledTime - s_lastMouseUse < MouseHoldSeconds;
+				float idle = Time.unscaledTime - s_lastMouseUse;
+				if (idle < MouseHoldSeconds) return true;
+				// ActiveInstance is null while the game's own mouse module runs, so this asks about the real mouse
+				return idle < MouseOverUiHoldSeconds && ActiveInstance == null &&
+					EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 			}
 		}
 
