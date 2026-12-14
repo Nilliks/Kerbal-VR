@@ -25,10 +25,26 @@ namespace KerbalVR
 		static readonly string[] AdditiveShaders = { "KSP/Particles/Additive", "Legacy Shaders/Particles/Additive", "Particles/Additive", "Mobile/Particles/Additive", "Sprites/Default" };
 		const int MaxCorners = 6000;
 
+		// Tuned against pictures from a simulated headset (overnight test, 2026-12-14).
+		const float Gain = 1.5f;            // overall
+		const float Base = 0.012f;          // reflection straight ahead: next to nothing, or the middle gets a blue veil
+		const float FresnelWeight = 2.5f;
+		const float RimWeight = 0.5f, RimReach = 0.12f; // near the visor's edge (reach as a share of its size)
+		// The visor's edge is mostly outside what a headset shows, so the glass also brightens toward the sides of the
+		// view itself: from SideStart to SideFull degrees off straight ahead, with a soft arc in the upper half.
+		const float SideStart = 30.0f, SideFull = 54.0f, SideWeight = 0.55f, ArcWeight = 0.28f;
+		const float GlintSharp = 1.6f, GlintWide = 0.22f;
+		const float Glare = 0.06f, GlareRim = 0.20f, Streak = 0.12f;
+		const float SmudgeGlare = 0.55f, SmudgeStreak = 0.6f, SmudgeGlint = 0.5f, SmudgeAmbient = 0.03f, SmudgeRim = 0.05f, SmudgeSide = 0.10f;
+		// Drawn with the last of the solid things, not with the see-through ones: on a deferred camera with Scatterer
+		// and EVE, see-through things this close to the eye (nearer than about 0.2 m) were measured not to be drawn at
+		// all from queue 2501 up, which is why the first versions of the glass never showed.
+		const int ShineQueue = 2500, SmudgeQueue = 2500;
+
 		static Texture2D s_smudges;
 
 		Vector3[] m_positions, m_normals;
-		float[] m_rim;        // 1 on the edge of the visor, falling to 0 a quarter of its size inward
+		float[] m_edge;       // distance from the edge of the visor, as a share of the visor's size (1 if it has no edge)
 		Color32[] m_shineColours, m_smudgeColours;
 		Mesh m_shineMesh, m_smudgeMesh;
 		MeshRenderer m_shineRenderer, m_smudgeRenderer;
@@ -64,8 +80,8 @@ namespace KerbalVR
 				m_shineColours = new Color32[m_positions.Length];
 				m_smudgeColours = new Color32[m_positions.Length];
 
-				m_shineMaterial = MakeMaterial(shader, Texture2D.whiteTexture, 3100);
-				m_smudgeMaterial = MakeMaterial(shader, SmudgeTexture(m_blends), 3101);
+				m_shineMaterial = MakeMaterial(shader, Texture2D.whiteTexture, ShineQueue);
+				m_smudgeMaterial = MakeMaterial(shader, SmudgeTexture(m_blends), SmudgeQueue);
 
 				filter.sharedMesh = m_shineMesh;
 				m_shineRenderer = renderer;
@@ -107,7 +123,7 @@ namespace KerbalVR
 			if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
 			if (material.HasProperty("_InvFade")) material.SetFloat("_InvFade", 1.0f);
 			material.DisableKeyword("SOFTPARTICLES_ON");
-			material.renderQueue = queue; // after the other see-through things in the scene
+			material.renderQueue = queue;
 			return material;
 		}
 
@@ -238,8 +254,8 @@ namespace KerbalVR
 
 			m_positions = positions.ToArray();
 			m_normals = normals.ToArray();
-			m_rim = new float[m_positions.Length];
-			float reach = size * 0.25f;
+			m_edge = new float[m_positions.Length];
+			for (int i = 0; i < m_edge.Length; i++) m_edge[i] = 1.0f;
 			if (edge.Count > 0)
 			{
 				// at most a few hundred edge points against a few thousand corners, once
@@ -252,8 +268,7 @@ namespace KerbalVR
 						float d = (edge[e] - m_positions[i]).sqrMagnitude;
 						if (d < nearest) nearest = d;
 					}
-					float x = 1.0f - Mathf.Clamp01(Mathf.Sqrt(nearest) / reach);
-					m_rim[i] = x * x;
+					m_edge[i] = Mathf.Sqrt(nearest) / size;
 				}
 			}
 
@@ -451,6 +466,14 @@ namespace KerbalVR
 			Vector3 skyColour = new Vector3(0.42f, 0.60f, 1.00f) * sky;
 			Vector3 groundColour = new Vector3(0.20f, 0.17f, 0.14f) * Mathf.Lerp(0.25f, 1.0f, sunlight);
 			Vector3 sunColour = new Vector3(1.00f, 0.95f, 0.85f) * sunlight;
+			Vector3 arcColour = (skyColour + sunColour * 0.6f) * ArcWeight;
+
+			// the view's own middle and up, for the brightening toward its sides
+			Vector3 ahead = t.InverseTransformDirection(camera.transform.forward).normalized;
+			Vector3 headUp = t.InverseTransformDirection(camera.transform.up).normalized;
+			float sideStart = Mathf.Cos(SideStart * Mathf.Deg2Rad), sideFull = Mathf.Cos(SideFull * Mathf.Deg2Rad);
+			float sideSpan = Mathf.Max(1.0e-4f, sideStart - sideFull);
+			strength *= Gain;
 
 			for (int i = 0; i < m_positions.Length; i++)
 			{
@@ -466,9 +489,13 @@ namespace KerbalVR
 				// how much the glass reflects here: little head-on, much at a shallow angle, and more near the rim
 				float shallow = 1.0f - Mathf.Clamp01(facing);
 				float shallow2 = shallow * shallow;
-				float fresnel = 0.04f + 0.96f * shallow2 * shallow2 * shallow;
-				float rim = m_rim[i];
-				float reflect = 0.025f + fresnel * 2.5f + rim * 0.30f;
+				float fresnel = shallow2 * shallow2 * shallow;
+				float rim = 1.0f - Mathf.Clamp01(m_edge[i] / RimReach);
+				rim *= rim;
+				float side = Mathf.Clamp01((sideStart - (view.x * ahead.x + view.y * ahead.y + view.z * ahead.z)) / sideSpan);
+				side = side * side * (3.0f - 2.0f * side);
+				float above = Mathf.Clamp01((view.x * headUp.x + view.y * headUp.y + view.z * headUp.z) * 2.0f + 0.2f);
+				float reflect = Base + fresnel * FresnelWeight + rim * RimWeight + side * SideWeight;
 
 				// the direction that is mirrored into the eye at this corner
 				float twice = 2.0f * (view.x * normal.x + view.y * normal.y + view.z * normal.z);
@@ -484,14 +511,14 @@ namespace KerbalVR
 				float mirroredSun = Mathf.Max(0.0f, mirrored.x * sun.x + mirrored.y * sun.y + mirrored.z * sun.z);
 				float towardSun = Mathf.Max(0.0f, view.x * sun.x + view.y * sun.y + view.z * sun.z);
 				float m2 = mirroredSun * mirroredSun, m4 = m2 * m2, m8 = m4 * m4, m16 = m8 * m8, m64 = m16 * m16 * m16 * m16;
-				float glint = m64 * m64 * 1.6f + m16 * 0.22f;
+				float glint = m64 * m64 * GlintSharp + m16 * GlintWide;
 				float t2 = towardSun * towardSun, t4 = t2 * t2;
 				float glare = t4 * t2;       // wide
 				float streak = t4 * t4 * t4; // tighter, round the sun itself
 
-				Vector3 shine = surroundings * reflect + sunColour * (glint + glare * (0.03f + rim * 0.10f) + streak * 0.05f);
+				Vector3 shine = surroundings * reflect + arcColour * (side * above) + sunColour * (glint + glare * (Glare + rim * GlareRim) + streak * Streak);
 				// smudges scatter the light that falls on them: bright toward the sun, barely there otherwise
-				Vector3 smudge = sunColour * (glare * 0.55f + streak * 0.6f + glint * 0.5f) + surroundings * (0.05f + rim * 0.05f);
+				Vector3 smudge = sunColour * (glare * SmudgeGlare + streak * SmudgeStreak + glint * SmudgeGlint) + surroundings * (SmudgeAmbient + rim * SmudgeRim + side * SmudgeSide);
 
 				m_shineColours[i] = ToColour(shine, strength, m_blends);
 				m_smudgeColours[i] = ToColour(smudge, strength, m_blends);
