@@ -146,29 +146,15 @@ namespace KerbalVR
 			}
 		}
 
-		bool m_jumpChanged;
-		double m_jumpWindUp;
-
-		/// <summary>
-		/// Stock waits for the crouch animation (a timed event out of the jump state) before it pushes the kerbal off the ground.
-		/// In VR that reads as the button not answering, so the wait is cut to one physics step.
-		/// </summary>
+		// The game waits before the upward push of a jump: 0.2 s standing, the length of the run-up animation when
+		// moving.  It sets that wait again every time a jump starts (in the jump state's own start), so a value set
+		// beforehand is overwritten; FixedUpdate below cuts it short while the kerbal is in the jump state instead.
+		// Nothing needs restoring: the game writes its own value again at the next jump.
 		void UpdateInstantJump(bool active)
 		{
-			bool change = active && vrEvaInstantJump && m_eva.On_jump_complete != null;
-			if (change && !m_jumpChanged)
-			{
-				m_jumpChanged = true;
-				m_jumpWindUp = m_eva.On_jump_complete.TimerDuration;
-				m_eva.On_jump_complete.TimerDuration = 0.02;
-				Utils.Log($"EVA: jump wind-up cut from {m_jumpWindUp:0.00} s to 0.02 s for this kerbal");
-			}
-			else if (!change && m_jumpChanged)
-			{
-				m_jumpChanged = false;
-				if (m_eva.On_jump_complete != null) m_eva.On_jump_complete.TimerDuration = m_jumpWindUp;
-			}
+			m_instantJump = active && vrEvaInstantJump && m_eva.On_jump_complete != null;
 		}
+		bool m_instantJump;
 
 		void UpdateSpeeds(bool active)
 		{
@@ -310,6 +296,12 @@ namespace KerbalVR
 		{
 			if (!m_activeNow || m_eva == null || m_eva.fsm == null) return;
 			KFSMState state = m_eva.fsm.CurrentState;
+
+			// instant jump: the push comes on the next physics step instead of after the wind-up
+			if (m_instantJump && state == m_eva.st_jump && m_eva.On_jump_complete != null && m_eva.On_jump_complete.TimerDuration > 0.0)
+			{
+				m_eva.On_jump_complete.TimerDuration = 0.0;
+			}
 
 			// The game sets the kerbal's speed itself every physics step, and on stopping it runs the speed down from
 			// full over 0.3 s (so twice the walking speed coasts twice as far).  It starts that run-down from this
