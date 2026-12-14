@@ -31,7 +31,7 @@ namespace KerbalVR
 		public static bool vrEvaQuickStop = true;     // the kerbal stops when the stick is let go instead of coasting on
 		public static bool vrStockLadderGrab = false; // the sprint button grabs a ladder in reach, for the game's own ladder climbing
 		public static bool vrBoardWithSprint = true;  // at a hatch, the sprint button boards (the B key)
-		public static bool vrBoardWithTrigger = true; // at a hatch, the trigger boards, unless a part menu is open or something is under the fingers
+		public static bool vrBoardWithTrigger = false; // at a hatch, the trigger boards, unless a part menu is open or something is under the fingers
 		public static bool vrLadderGripStock = true;  // gripping a ladder starts the game's own ladder climbing instead of hand-over-hand
 		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
 
