@@ -259,8 +259,13 @@ namespace KerbalVR
 
 			if (FirstPersonKerbalAddon.hideIvaBody && m_lastKerbal != null)
 			{
+				// the VR hands hang off the kerbal's eye transform in the cockpit, so they are children of the kerbal too:
+				// they are not part of the body and must stay visible
+				Transform hands = KerbalVR.InteractionSystem.Instance != null ? KerbalVR.InteractionSystem.Instance.transform : null;
 				foreach (Renderer renderer in m_lastKerbal.GetComponentsInChildren<Renderer>())
 				{
+					if (hands != null && renderer.transform.IsChildOf(hands)) continue;
+					if (renderer.GetComponentInParent<KerbalVR.Hand>() != null) continue;
 					if (renderer.enabled)
 					{
 						renderer.enabled = false;

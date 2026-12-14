@@ -100,6 +100,23 @@ namespace KerbalVR
 
 		static bool waitingForVr;
 		static float waitDeadline;
+		static string targetNote = string.Empty;
+
+		static float HeadsetRefreshRate()
+		{
+			try
+			{
+				var system = Valve.VR.OpenVR.System;
+				if (system == null) return 0;
+				var error = Valve.VR.ETrackedPropertyError.TrackedProp_Success;
+				float hz = system.GetFloatTrackedDeviceProperty(Valve.VR.OpenVR.k_unTrackedDeviceIndex_Hmd, Valve.VR.ETrackedDeviceProperty.Prop_DisplayFrequency_Float, ref error);
+				return error == Valve.VR.ETrackedPropertyError.TrackedProp_Success ? hz : 0;
+			}
+			catch (Exception)
+			{
+				return 0;
+			}
+		}
 
 		static void Begin()
 		{
@@ -123,6 +140,15 @@ namespace KerbalVR
 			firstFps = lastFps = 0;
 			target = Targets[Mathf.Clamp(targetIndex, 0, Targets.Length - 1)];
 			Running = true;
+
+			// no setting can take the game past what the headset shows per second
+			targetNote = string.Empty;
+			float refresh = HeadsetRefreshRate();
+			if (refresh > 1 && target > refresh)
+			{
+				targetNote = $"  (This headset runs at {refresh:0} Hz, so the target is {refresh:0}, not {target:0}.)";
+				target = refresh;
+			}
 
 			// the automatic resolution would change things under our feet while we measure
 			if (VrQuality.vrAutoResolution)
@@ -225,14 +251,24 @@ namespace KerbalVR
 			{
 				Finish(stepsTaken == 0
 					? $"Already at {lastFps:0} fps here: nothing changed."
-					: $"Done: {firstFps:0} to {lastFps:0} fps with {stepsTaken} changes.  Undo puts the old settings back.");
+					: $"Done: {firstFps:0} to {lastFps:0} fps with {stepsTaken} changes.  Undo puts the old settings back." + targetNote);
 				return;
 			}
 
 			while (nextStep < steps.Count && !steps[nextStep].needed()) nextStep++;
 			if (nextStep >= steps.Count)
 			{
-				Finish($"Everything is at its lowest and it reaches {lastFps:0} fps (was {firstFps:0}).  The target of {target:0} is not reachable here.");
+				// Turning everything down bought next to nothing: the graphics settings are not what holds the frame rate
+				// back here (it is the game's own work per frame: a big ship, many parts, other mods), so give the looks back.
+				if (stepsTaken > 0 && lastFps < firstFps * 1.10f + 1.0f)
+				{
+					float was = firstFps, got = lastFps;
+					Running = false;
+					Undo();
+					Finish($"Lowering every setting only took it from {was:0} to {got:0} fps, so the graphics settings are not what limits the frame rate here.  Your settings were put back.");
+					return;
+				}
+				Finish($"Everything is at its lowest and it reaches {lastFps:0} fps (was {firstFps:0}).  The target of {target:0} is not reachable here." + targetNote);
 				return;
 			}
 
