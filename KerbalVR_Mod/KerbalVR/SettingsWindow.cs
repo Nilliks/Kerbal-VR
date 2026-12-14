@@ -180,7 +180,9 @@ namespace KerbalVR
 				if (m_layoutCanUndoTune && GUILayout.Button("Undo")) VrAutoTune.Undo();
 			}
 			GUILayout.EndHorizontal();
-			if (!string.IsNullOrEmpty(VrAutoTune.Status)) GUILayout.Label(VrAutoTune.Status);
+			// always drawn: a button above can set the text in the middle of a pass, and a label that appears between
+			// the layout pass and the next one breaks the window
+			GUILayout.Label(string.IsNullOrEmpty(VrAutoTune.Status) ? " " : VrAutoTune.Status);
 
 			GUILayout.Label(VrQuality.vrAutoResolution
 				? $"Maximum resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (now using {Mathf.RoundToInt(VrQuality.CurrentRenderScale * 100)}%)"
