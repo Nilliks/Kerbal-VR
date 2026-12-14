@@ -378,6 +378,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool boardWithSprint = GUILayout.Toggle(KerbalVR_EvaBody.vrBoardWithSprint, " Sprint button boards when you are at a hatch");
+			if (boardWithSprint != KerbalVR_EvaBody.vrBoardWithSprint)
+			{
+				KerbalVR_EvaBody.vrBoardWithSprint = boardWithSprint;
+				MarkDirty();
+			}
+
 			bool gripLadder = GUILayout.Toggle(KerbalVR_EvaBody.vrLadderGripStock, " Gripping a ladder starts stock ladder climbing (off: climb hand over hand)");
 			if (gripLadder != KerbalVR_EvaBody.vrLadderGripStock)
 			{
@@ -576,6 +583,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
 				values[nameof(KerbalVR_EvaBody.vrStockLadderGrab)] = Format(KerbalVR_EvaBody.vrStockLadderGrab);
 				values[nameof(KerbalVR_EvaBody.vrLadderGripStock)] = Format(KerbalVR_EvaBody.vrLadderGripStock);
+				values[nameof(KerbalVR_EvaBody.vrBoardWithSprint)] = Format(KerbalVR_EvaBody.vrBoardWithSprint);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);

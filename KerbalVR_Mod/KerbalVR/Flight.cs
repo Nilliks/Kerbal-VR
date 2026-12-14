@@ -589,6 +589,22 @@ namespace KerbalVR
 
 			if (!kerbalEVA) return;
 
+			// At a hatch this button boards, as the B key does on a keyboard.  The game keeps track of the hatch in reach.
+			if (KerbalVR_EvaBody.vrBoardWithSprint && Core.IsVrRunning && kerbalEVA.VesselUnderControl &&
+				kerbalEVA.currentAirlockTrigger != null && kerbalEVA.currentAirlockPart != null && !kerbalEVA.IsSeated())
+			{
+				try
+				{
+					Utils.Log("Boarding " + kerbalEVA.currentAirlockPart.partInfo.title + " with the sprint button");
+					FreeIva.FreeIva.BoardPartFromAirlock(kerbalEVA, false);
+				}
+				catch (Exception e)
+				{
+					Utils.LogError("Boarding with the sprint button failed: " + e);
+				}
+				return;
+			}
+
 			if (kerbalEVA.vessel.situation == Vessel.Situations.SPLASHED ||
 				kerbalEVA.vessel.situation == Vessel.Situations.LANDED ||
 				!kerbalEVA.JetpackDeployed)
