@@ -133,6 +133,18 @@ namespace KerbalVR
 			return index;
 		}
 
+		// A tick box in the game's skin has a fixed narrow width with its text running out to the right, so it can't
+		// wrap: with wrapping on, the text is squeezed into that width, one letter per line.  The box and the text are
+		// drawn as two things instead: the box by itself, and the text as a label that wraps and can be clicked too.
+		static bool WrapToggle(bool value, string text)
+		{
+			GUILayout.BeginHorizontal();
+			bool newValue = GUILayout.Toggle(value, GUIContent.none, GUILayout.Width(22));
+			if (GUILayout.Button(text.TrimStart(), GUI.skin.label)) newValue = !newValue;
+			GUILayout.EndHorizontal();
+			return newValue;
+		}
+
 		void DrawWindow(int id)
 		{
 			// long texts wrap onto a second line, so nothing in the list is wider than the window
@@ -254,7 +266,7 @@ namespace KerbalVR
 			}
 
 			// automatic resolution
-			bool auto = GUILayout.Toggle(VrQuality.vrAutoResolution, " Automatic resolution (lower it when frames run late)");
+			bool auto = WrapToggle(VrQuality.vrAutoResolution, " Automatic resolution (lower it when frames run late)");
 			if (auto != VrQuality.vrAutoResolution)
 			{
 				VrQuality.vrAutoResolution = auto;
@@ -369,7 +381,7 @@ namespace KerbalVR
 			GUILayout.Space(8);
 			GUILayout.Label("<b>Body and hands</b>");
 
-			bool hideBody = GUILayout.Toggle(FirstPersonKerbalAddon.hideIvaBody, " Hide your kerbal's body in the cockpit");
+			bool hideBody = WrapToggle(FirstPersonKerbalAddon.hideIvaBody, " Hide your kerbal's body in the cockpit");
 			if (hideBody != FirstPersonKerbalAddon.hideIvaBody)
 			{
 				FirstPersonKerbalAddon.hideIvaBody = hideBody;
@@ -377,14 +389,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			bool hideEvaBody = GUILayout.Toggle(KerbalVR_EvaBody.vrHideEvaBody, " Hide your kerbal's body outside (first-person EVA)");
+			bool hideEvaBody = WrapToggle(KerbalVR_EvaBody.vrHideEvaBody, " Hide your kerbal's body outside (first-person EVA)");
 			if (hideEvaBody != KerbalVR_EvaBody.vrHideEvaBody)
 			{
 				KerbalVR_EvaBody.vrHideEvaBody = hideEvaBody;
 				MarkDirty();
 			}
 
-			bool realisticHelmet = GUILayout.Toggle(KerbalVR_EvaBody.vrRealisticHelmet, " Head-sized helmet fixed to your head outside");
+			bool realisticHelmet = WrapToggle(KerbalVR_EvaBody.vrRealisticHelmet, " Head-sized helmet fixed to your head outside");
 			if (realisticHelmet != KerbalVR_EvaBody.vrRealisticHelmet)
 			{
 				KerbalVR_EvaBody.vrRealisticHelmet = realisticHelmet;
@@ -431,28 +443,28 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			bool keepUpright = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaKeepUpright, " Keep the view upright while walking and running outside");
+			bool keepUpright = WrapToggle(KerbalVR_EvaBody.vrEvaKeepUpright, " Keep the view upright while walking and running outside");
 			if (keepUpright != KerbalVR_EvaBody.vrEvaKeepUpright)
 			{
 				KerbalVR_EvaBody.vrEvaKeepUpright = keepUpright;
 				MarkDirty();
 			}
 
-			bool noFalling = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaNoFalling, " No falling over outside (the kerbal doesn't tumble from bumps)");
+			bool noFalling = WrapToggle(KerbalVR_EvaBody.vrEvaNoFalling, " No falling over outside (the kerbal doesn't tumble from bumps)");
 			if (noFalling != KerbalVR_EvaBody.vrEvaNoFalling)
 			{
 				KerbalVR_EvaBody.vrEvaNoFalling = noFalling;
 				MarkDirty();
 			}
 
-			bool hudFuelBar = GUILayout.Toggle(HeadUpDisplay.vrHudFuelBar, " Jetpack fuel bar in the helmet display (upper right)");
+			bool hudFuelBar = WrapToggle(HeadUpDisplay.vrHudFuelBar, " Jetpack fuel bar in the helmet display (upper right)");
 			if (hudFuelBar != HeadUpDisplay.vrHudFuelBar)
 			{
 				HeadUpDisplay.vrHudFuelBar = hudFuelBar;
 				MarkDirty();
 			}
 
-			bool hudFollowHead = GUILayout.Toggle(HeadUpDisplay.vrHudFollowHead, " Compass and readouts follow your head outside");
+			bool hudFollowHead = WrapToggle(HeadUpDisplay.vrHudFollowHead, " Compass and readouts follow your head outside");
 			if (hudFollowHead != HeadUpDisplay.vrHudFollowHead)
 			{
 				HeadUpDisplay.vrHudFollowHead = hudFollowHead;
@@ -467,49 +479,49 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			bool smoothWalking = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaSmoothWalking, " Smooth walking outside (less judder of things close by)");
+			bool smoothWalking = WrapToggle(KerbalVR_EvaBody.vrEvaSmoothWalking, " Smooth walking outside (less judder of things close by)");
 			if (smoothWalking != KerbalVR_EvaBody.vrEvaSmoothWalking)
 			{
 				KerbalVR_EvaBody.vrEvaSmoothWalking = smoothWalking;
 				MarkDirty();
 			}
 
-			bool instantJump = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaInstantJump, " Jump at once when the button is pressed outside (no crouch first)");
+			bool instantJump = WrapToggle(KerbalVR_EvaBody.vrEvaInstantJump, " Jump at once when the button is pressed outside (no crouch first)");
 			if (instantJump != KerbalVR_EvaBody.vrEvaInstantJump)
 			{
 				KerbalVR_EvaBody.vrEvaInstantJump = instantJump;
 				MarkDirty();
 			}
 
-			bool quickStop = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaQuickStop, " Stop at once when the stick is let go outside");
+			bool quickStop = WrapToggle(KerbalVR_EvaBody.vrEvaQuickStop, " Stop at once when the stick is let go outside");
 			if (quickStop != KerbalVR_EvaBody.vrEvaQuickStop)
 			{
 				KerbalVR_EvaBody.vrEvaQuickStop = quickStop;
 				MarkDirty();
 			}
 
-			bool boardWithTrigger = GUILayout.Toggle(KerbalVR_EvaBody.vrBoardWithTrigger, " Trigger boards when you are at a hatch (not while a part menu is open)");
+			bool boardWithTrigger = WrapToggle(KerbalVR_EvaBody.vrBoardWithTrigger, " Trigger boards when you are at a hatch (not while a part menu is open)");
 			if (boardWithTrigger != KerbalVR_EvaBody.vrBoardWithTrigger)
 			{
 				KerbalVR_EvaBody.vrBoardWithTrigger = boardWithTrigger;
 				MarkDirty();
 			}
 
-			bool boardWithSprint = GUILayout.Toggle(KerbalVR_EvaBody.vrBoardWithSprint, " Sprint button boards when you are at a hatch");
+			bool boardWithSprint = WrapToggle(KerbalVR_EvaBody.vrBoardWithSprint, " Sprint button boards when you are at a hatch");
 			if (boardWithSprint != KerbalVR_EvaBody.vrBoardWithSprint)
 			{
 				KerbalVR_EvaBody.vrBoardWithSprint = boardWithSprint;
 				MarkDirty();
 			}
 
-			bool gripLadder = GUILayout.Toggle(KerbalVR_EvaBody.vrLadderGripStock, " Gripping a ladder starts stock ladder climbing (off: climb hand over hand)");
+			bool gripLadder = WrapToggle(KerbalVR_EvaBody.vrLadderGripStock, " Gripping a ladder starts stock ladder climbing (off: climb hand over hand)");
 			if (gripLadder != KerbalVR_EvaBody.vrLadderGripStock)
 			{
 				KerbalVR_EvaBody.vrLadderGripStock = gripLadder;
 				MarkDirty();
 			}
 
-			bool stockLadder = GUILayout.Toggle(KerbalVR_EvaBody.vrStockLadderGrab, " Sprint button grabs a ladder in reach (stock ladder climbing)");
+			bool stockLadder = WrapToggle(KerbalVR_EvaBody.vrStockLadderGrab, " Sprint button grabs a ladder in reach (stock ladder climbing)");
 			if (stockLadder != KerbalVR_EvaBody.vrStockLadderGrab)
 			{
 				KerbalVR_EvaBody.vrStockLadderGrab = stockLadder;
@@ -675,7 +687,7 @@ namespace KerbalVR
 
 		void ModToggle(ref bool value, string label)
 		{
-			bool newValue = GUILayout.Toggle(value, label);
+			bool newValue = WrapToggle(value, label);
 			if (newValue != value)
 			{
 				value = newValue;
