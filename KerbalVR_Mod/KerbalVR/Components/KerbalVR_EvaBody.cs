@@ -44,8 +44,8 @@ namespace KerbalVR
 		public const float MinHelmetUp = -0.15f, MaxHelmetUp = 0.15f;
 		// How much the glass in front of your face shows, 0 (no glass drawn) to 0.5.  The kerbal's own visor is a solid
 		// mirror from outside, so the headset helmet draws it as lightly tinted clear glass instead.
-		public static float vrHelmetGlass = 0.08f;
-		public const float MaxHelmetGlass = 0.5f;
+		public static float vrHelmetGlass = 0.25f;
+		public const float MaxHelmetGlass = 0.9f;
 		readonly List<Renderer> m_glassRenderers = new List<Renderer>();
 		Material m_glassMaterial;
 		float m_builtGlass = float.NaN;
@@ -585,7 +585,13 @@ namespace KerbalVR
 		{
 			if (m_builtGlass == vrHelmetGlass) return;
 			m_builtGlass = vrHelmetGlass;
-			if (m_glassMaterial != null) m_glassMaterial.color = new Color(0.75f, 0.88f, 1.0f, vrHelmetGlass);
+			// A smoky blue, darker than the scene: a pale tint at low strength changes a bright view too little to be seen
+			// at all (the first version did exactly that), while this one shades it like a tinted visor.
+			if (m_glassMaterial != null) m_glassMaterial.color = new Color(0.16f, 0.30f, 0.45f, vrHelmetGlass);
+			int shown = 0;
+			foreach (Renderer glass in m_glassRenderers) if (glass != null) shown++;
+			Utils.Log($"Headset helmet: glass strength {vrHelmetGlass:0.00} on {shown} piece(s)" +
+				(m_glassMaterial != null ? $", shader '{m_glassMaterial.shader.name}', has _Color {m_glassMaterial.HasProperty("_Color")}, has _MainTex {m_glassMaterial.HasProperty("_MainTex")}, queue {m_glassMaterial.renderQueue}" : ", no glass material"));
 			foreach (Renderer glass in m_glassRenderers)
 			{
 				if (glass != null) glass.enabled = vrHelmetGlass > 0.001f;
