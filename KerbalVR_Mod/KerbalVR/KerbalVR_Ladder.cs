@@ -130,6 +130,15 @@ namespace KerbalVR
 				{
 					rigidBody = kerbalEVA._rigidbody;
 
+					// Only move the kerbal when it is really hanging from the hand.  In any other state (ragdoll, getting
+					// up, a seat...) the game is still moving it, with gravity and collisions on, and the two fight.
+					var evafsm = kerbalEVA.GetComponent<KerbalVR_EVAFSM>();
+					if (evafsm != null && !evafsm.HoldingOn)
+					{
+						kerbalEVA.fsm.RunEvent(evafsm.m_vrGrabLadderEvent);
+						if (!evafsm.HoldingOn) return;
+					}
+
 					var ladderRigidBody = LadderTransform.GetComponent<Collider>()?.attachedRigidbody;
 
 					Vector3 Vtgt = (ladderRigidBody 

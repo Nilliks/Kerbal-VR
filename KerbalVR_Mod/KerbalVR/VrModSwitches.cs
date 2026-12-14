@@ -765,6 +765,10 @@ namespace KerbalVR
 			int width = UnityEngine.XR.XRSettings.eyeTextureWidth, height = UnityEngine.XR.XRSettings.eyeTextureHeight;
 			if (width <= 0 || (width == cloudEyeWidth && height == cloudEyeHeight)) return;
 
+			// Automatic resolution nudges the eye picture size every few seconds, and setting the clouds up again is
+			// heavy enough to be felt.  Small changes are left alone; only a real change of size is followed.
+			if (cloudEyeWidth > 0 && Mathf.Abs(width - cloudEyeWidth) < cloudEyeWidth * 0.25f && Mathf.Abs(height - cloudEyeHeight) < cloudEyeHeight * 0.25f) return;
+
 			Type rendererType = FindType("Atmosphere.DeferredRaymarchedVolumetricCloudsRenderer");
 			if (rendererType == null) return;
 			Utils.Log($"EVE clouds set up again for the eye picture size {width}x{height} (was {cloudEyeWidth}x{cloudEyeHeight})");

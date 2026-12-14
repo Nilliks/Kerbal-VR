@@ -28,7 +28,16 @@ namespace KerbalVR
 		public static float vrEvaExtraHeight = 0.0f; // metres added to your eye height while standing on the ground
 		public const float MaxExtraHeight = 1.5f;
 		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
+		public static bool vrEvaQuickStop = true;     // the kerbal stops when the stick is let go instead of coasting on
+		public static bool vrStockLadderGrab = true;  // the sprint button grabs a ladder in reach, for the game's own ladder climbing
 		public const float MinSpeedScale = 0.5f, MaxSpeedScale = 4.0f;
+
+		// The helmet copy is head-sized, so its face opening ends up beside and behind the eyes, outside what a headset
+		// shows.  This slides it forward until the rim of the opening comes into the edge of the view.
+		public static float vrHelmetForward = 0.10f;
+		public const float MinHelmetForward = -0.05f, MaxHelmetForward = 0.20f;
+		float m_builtForward = float.NaN;
+		bool m_helmetPlacementLogged;
 
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
 		static readonly Vector3 HeadCentreFromEyes = new Vector3(0.0f, -0.02f, -0.09f);
@@ -41,6 +50,8 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrRealisticHelmet), ref vrRealisticHelmet);
 			node.TryGetValue(nameof(vrHelmetScale), ref vrHelmetScale);
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
+			node.TryGetValue(nameof(vrHelmetForward), ref vrHelmetForward);
+			vrHelmetForward = Mathf.Clamp(vrHelmetForward, MinHelmetForward, MaxHelmetForward);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
 			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
 			node.TryGetValue(nameof(HeadUpDisplay.vrHudFuelBar), ref HeadUpDisplay.vrHudFuelBar);
@@ -48,6 +59,8 @@ namespace KerbalVR
 			node.TryGetValue(nameof(HeadUpDisplay.vrHudDistance), ref HeadUpDisplay.vrHudDistance);
 			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
+			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
+			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
 			node.TryGetValue(nameof(vrEvaExtraHeight), ref vrEvaExtraHeight);
 			vrEvaExtraHeight = Mathf.Clamp(vrEvaExtraHeight, 0.0f, MaxExtraHeight);
 			node.TryGetValue(nameof(vrEvaWalkSpeed), ref vrEvaWalkSpeed);
@@ -251,6 +264,28 @@ namespace KerbalVR
 			m_heightNow = 0.0f;
 		}
 
+		void FixedUpdate()
+		{
+			if (!m_activeNow || m_eva == null || m_eva.fsm == null) return;
+			KFSMState state = m_eva.fsm.CurrentState;
+
+			// The game sets the kerbal's speed itself every physics step, and on stopping it runs the speed down from
+			// full over 0.3 s (so twice the walking speed coasts twice as far).  It starts that run-down from this
+			// value, so with it at zero the kerbal stands still as soon as the stick is let go.
+			if (vrEvaQuickStop && (state == m_eva.st_idle_gr || state == m_eva.st_idle_b_gr))
+			{
+				m_eva.lastTgtSpeed = 0f;
+			}
+
+			// Off the ground without the jetpack nothing steers the kerbal, so whatever turn it had at take-off keeps
+			// going and carries the view round with it.  Stop that turn for the short time the view is held upright.
+			if (vrEvaKeepUpright && state == m_eva.st_idle_fl && !m_eva.JetpackDeployed &&
+				Time.unscaledTime - m_lastGroundTime < 2.0f && m_eva.part != null && m_eva.part.rb != null)
+			{
+				m_eva.part.rb.angularVelocity = Vector3.zero;
+			}
+		}
+
 		void OnCameraPreCull(Camera camera)
 		{
 			// again right before each camera draws, in case the kerbal moved after our LateUpdate
@@ -379,15 +414,31 @@ namespace KerbalVR
 
 			// the camera's parents carry the VR world size setting; cancel it so the helmet keeps its real size
 			float cameraScale = Mathf.Max(0.0001f, camera.transform.lossyScale.x);
-			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale) || !Mathf.Approximately(m_builtCameraScale, cameraScale))
+			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale) || !Mathf.Approximately(m_builtCameraScale, cameraScale) || m_builtForward != vrHelmetForward)
 			{
 				m_builtScale = vrHelmetScale;
 				m_builtCameraScale = cameraScale;
+				m_builtForward = vrHelmetForward;
 				Transform t = m_helmet.transform;
 				t.SetParent(camera.transform, false);
 				t.localRotation = m_helmetRotation;
 				t.localScale = Vector3.one * (vrHelmetScale / cameraScale);
-				t.localPosition = HeadCentreFromEyes / cameraScale - t.localRotation * Vector3.Scale(t.localScale, m_helmetCentre);
+				Vector3 centre = HeadCentreFromEyes + Vector3.forward * vrHelmetForward;
+				t.localPosition = centre / cameraScale - t.localRotation * Vector3.Scale(t.localScale, m_helmetCentre);
+
+				if (!m_helmetPlacementLogged)
+				{
+					m_helmetPlacementLogged = true;
+					var text = new System.Text.StringBuilder();
+					foreach (Renderer piece in m_helmet.GetComponentsInChildren<Renderer>())
+					{
+						// in the camera's own axes and in real metres: right, up, forward of the eyes
+						Bounds b = piece.bounds;
+						Vector3 c = camera.transform.InverseTransformPoint(b.center) * cameraScale;
+						text.Append($" {piece.name}: middle ({c.x:0.00}, {c.y:0.00}, {c.z:0.00}) m from the eyes, about {b.size.x:0.00} x {b.size.y:0.00} x {b.size.z:0.00} m, layer {piece.gameObject.layer}, shader {(piece.sharedMaterial != null && piece.sharedMaterial.shader != null ? piece.sharedMaterial.shader.name : "none")};");
+					}
+					Utils.Log($"Headset helmet placed on camera '{camera.name}' (near clip {camera.nearClipPlane:0.###}, draws layer 0: {(camera.cullingMask & 1) != 0}), size {vrHelmetScale:0.00}, forward {vrHelmetForward:0.00} m:{text}");
+				}
 			}
 
 			if (!m_helmet.activeSelf) m_helmet.SetActive(true);

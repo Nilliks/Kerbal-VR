@@ -363,6 +363,17 @@ namespace KerbalVR
 
 				kerbalEVA.On_jump_start.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && (m_jumpAction.state || GameSettings.EVA_Jump.GetKeyDown()) && !kerbalEVA.PartPlacementMode && !EVAConstructionModeController.MovementRestricted;
 
+				// The game's own ladder climbing is started with the F key, which a headset doesn't have: the sprint
+				// button does it too while a ladder is in reach.  Everything but the key is what the game checks.
+				// (Not offered while a hand holds a ladder the VR way: that is a state of its own without this event.)
+				if (s_ladderGrabWrapped.Add(kerbalEVA.GetInstanceID()))
+				{
+					KFSMEventCondition stockLadderGrab = kerbalEVA.On_ladderGrabStart.OnCheckCondition;
+					kerbalEVA.On_ladderGrabStart.OnCheckCondition = (KFSMState currentState) =>
+						(stockLadderGrab != null && stockLadderGrab(currentState)) ||
+						(KerbalVR_EvaBody.vrStockLadderGrab && Core.IsVrRunning && LadderInReach(kerbalEVA) && m_sprintAction != null && m_sprintAction.stateDown);
+				}
+
 				kerbalEVA.On_startRun.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && (m_isSprinting || GameSettings.EVA_Run.GetKeyDown());
 				kerbalEVA.On_endRun.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && !m_isSprinting && !GameSettings.EVA_Run.GetKeyDown();
 
@@ -400,6 +411,14 @@ namespace KerbalVR
 			return m_sprintAction.state;
 		}
 
+		static readonly HashSet<int> s_ladderGrabWrapped = new HashSet<int>();
+
+		static bool LadderInReach(KerbalEVA kerbalEVA)
+		{
+			return kerbalEVA.currentLadderTriggers != null && kerbalEVA.currentLadderTriggers.Count > 0 &&
+				kerbalEVA.VesselUnderControl && !EVAConstructionModeController.MovementRestricted;
+		}
+
 		public void HandleMovementInput_Prefix(KerbalEVA kerbalEVA)
 		{
 			if (!kerbalEVA.VesselUnderControl || !Core.IsVrRunning)
@@ -412,9 +431,16 @@ namespace KerbalVR
 
 			Vector3 movementThrottle = GetKerbalMovementThrottle();
 
-			// TODO: deadzone/exponent? builtin response seems OK
+			// The game treats any stick movement at all as full speed, so a stick that rests a little off centre, or
+			// is still springing back, keeps the kerbal walking.  Ignore small deflections.
+			if (movementThrottle.x * movementThrottle.x + movementThrottle.z * movementThrottle.z < 0.15f * 0.15f)
+			{
+				movementThrottle.x = 0.0f;
+				movementThrottle.z = 0.0f;
+			}
 
-			if (m_sprintAction.state && movementThrottle.z > 0.5f)
+			// next to a ladder the sprint button grabs it instead
+			if (m_sprintAction.state && movementThrottle.z > 0.5f && !(KerbalVR_EvaBody.vrStockLadderGrab && LadderInReach(kerbalEVA)))
 			{
 				m_isSprinting = true;
 			}
@@ -432,7 +458,8 @@ namespace KerbalVR
 
 			kerbalEVA.tgtRpos = tgtRpos;
 			kerbalEVA.packTgtRPos = packTgtRpos;
-			kerbalEVA.ladderTgtRPos = packTgtRpos; // for now, same as jetpack (so up/down match)
+			// on the game's own ladder the stick climbs: forward is up, back is down (the up/down buttons work too)
+			kerbalEVA.ladderTgtRPos = kerbalEVA.OnALadder ? packTgtRpos + movementThrottle.z * kerbalEVA.transform.up : packTgtRpos;
 		}
 
 		public void HandleMovementInput_Postfix(KerbalEVA kerbalEVA)

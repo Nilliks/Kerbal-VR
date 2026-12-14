@@ -320,6 +320,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Helmet forward/back: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetForward * 100)} cm  (forward brings the rim of the opening into view)");
+			float helmetForward = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetForward, KerbalVR_EvaBody.MinHelmetForward, KerbalVR_EvaBody.MaxHelmetForward) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(helmetForward, KerbalVR_EvaBody.vrHelmetForward))
+			{
+				KerbalVR_EvaBody.vrHelmetForward = helmetForward;
+				MarkDirty();
+			}
+
 			bool keepUpright = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaKeepUpright, " Keep the view upright while walking and running outside");
 			if (keepUpright != KerbalVR_EvaBody.vrEvaKeepUpright)
 			{
@@ -360,6 +368,20 @@ namespace KerbalVR
 			if (smoothWalking != KerbalVR_EvaBody.vrEvaSmoothWalking)
 			{
 				KerbalVR_EvaBody.vrEvaSmoothWalking = smoothWalking;
+				MarkDirty();
+			}
+
+			bool quickStop = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaQuickStop, " Stop at once when the stick is let go outside");
+			if (quickStop != KerbalVR_EvaBody.vrEvaQuickStop)
+			{
+				KerbalVR_EvaBody.vrEvaQuickStop = quickStop;
+				MarkDirty();
+			}
+
+			bool stockLadder = GUILayout.Toggle(KerbalVR_EvaBody.vrStockLadderGrab, " Sprint button grabs a ladder in reach (stock ladder climbing)");
+			if (stockLadder != KerbalVR_EvaBody.vrStockLadderGrab)
+			{
+				KerbalVR_EvaBody.vrStockLadderGrab = stockLadder;
 				MarkDirty();
 			}
 
@@ -537,12 +559,15 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrHideEvaBody)] = Format(KerbalVR_EvaBody.vrHideEvaBody);
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrHelmetForward)] = KerbalVR_EvaBody.vrHelmetForward.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
 				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
 				values[nameof(HeadUpDisplay.vrHudFuelBar)] = Format(HeadUpDisplay.vrHudFuelBar);
 				values[nameof(HeadUpDisplay.vrHudFollowHead)] = Format(HeadUpDisplay.vrHudFollowHead);
 				values[nameof(HeadUpDisplay.vrHudDistance)] = HeadUpDisplay.vrHudDistance.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
+				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
+				values[nameof(KerbalVR_EvaBody.vrStockLadderGrab)] = Format(KerbalVR_EvaBody.vrStockLadderGrab);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);

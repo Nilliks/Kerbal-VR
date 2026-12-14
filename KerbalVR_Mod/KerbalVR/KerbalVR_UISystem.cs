@@ -1066,7 +1066,13 @@ namespace KerbalVR
 
 			foreach (Graphic graphic in window.GetComponentsInChildren<Graphic>(true))
 			{
-				Material material = graphic.material;
+				// Text is left alone: it has its own shaders, and asking a text sub-mesh that has no material yet for
+				// its material throws (every frame, because the menu is then set up again on the next frame).
+				if (graphic == null || graphic is TMPro.TMP_Text || graphic is TMPro.TMP_SubMeshUI) continue;
+
+				Material material;
+				try { material = graphic.material; }
+				catch (Exception) { continue; }
 				if (material == null || material.shader == null || !s_fixedMaterials.Add(material)) continue;
 
 				string shaderName = material.shader.name;
