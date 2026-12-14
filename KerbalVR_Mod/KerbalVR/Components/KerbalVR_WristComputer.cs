@@ -28,7 +28,7 @@ namespace KerbalVR
 		public static float vrWristScale = 0.8f;      // 1 = sized for a real forearm
 		public const float MinWristSize = 0.4f, MaxWristSize = 2.0f;
 		public static float vrWristUpArm = 0.10f;     // metres from the wrist back toward the elbow
-		public const float MinAlongArm = -0.10f, MaxAlongArm = 0.35f;
+		public const float MinAlongArm = -0.30f, MaxAlongArm = 0.40f;
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
@@ -36,7 +36,7 @@ namespace KerbalVR
 		public const float MinWristTilt = -60.0f, MaxWristTilt = 60.0f;
 		public static float vrWristLift = 0.0f;       // metres off the arm, out of the screen
 		public static float vrWristSide = 0.0f;       // metres sideways across the arm
-		public const float MinWristOffset = -0.15f, MaxWristOffset = 0.15f;
+		public const float MinWristOffset = -0.30f, MaxWristOffset = 0.30f;
 		public static float vrWristTwist = 0.0f;      // degrees turned around the arm, like turning a bracelet
 		public const float MinTwist = -180.0f, MaxTwist = 180.0f;
 
@@ -829,7 +829,7 @@ namespace KerbalVR
 					BaseEvent chute = ChuteEvent();
 					s.Append(HelmetOn()).Append(HelmetAvailable()).Append(m_eva.lampOn).Append(m_eva.JetpackDeployed)
 						.Append(chute != null && chute.active).Append(m_eva.CanPlantFlag())
-						.Append(Resource("Oxygen") != null).Append(Resource("ElectricCharge") != null);
+						.Append(Scene.IsFirstPersonEVA()).Append(Resource("Oxygen") != null).Append(Resource("ElectricCharge") != null);
 					break;
 				case 1: AppendEvents(s, m_actionEvents); break;
 				case 2: AppendEvents(s, m_scienceEvents); break;
@@ -1005,7 +1005,7 @@ namespace KerbalVR
 			bool chuteReady = chute != null && chute.active;
 			bool canFlag = m_eva.CanPlantFlag();
 
-			const float bx = 494, by = 82, bw = 248, bh = 144, gap = 12;
+			const float bx = 494, by = 82, bw = 248, bh = 108, gap = 11;
 			Button(bx, by, bw, bh, "HELMET", !helmetAvailable ? "LOCKED" : helmetOn == null ? "" : helmetOn.Value ? "ON" : "OFF",
 				helmetOn == true ? CYAN : AMBER, helmetOn == true, helmetAvailable, PressHelmet);
 			Button(bx + bw + gap, by, bw, bh, "INVENTORY", "", TXT, false, true, OpenKerbalMenu);
@@ -1020,6 +1020,35 @@ namespace KerbalVR
 			{
 				if (m_eva.CanPlantFlag()) m_eva.PlantFlag();
 			});
+			// the same as the C key: look out of the kerbal's eyes, or from outside
+			bool firstPerson = Scene.IsFirstPersonEVA();
+			Button(bx, by + 3 * (bh + gap), bw, bh, "VIEW", firstPerson ? "EYES" : "OUTSIDE", firstPerson ? CYAN : AMBER, false, true, ToggleView);
+			Button(bx + bw + gap, by + 3 * (bh + gap), bw, bh, "RECENTRE", "", TXT, false, true, () => Core.ResetVRPosition());
+		}
+
+		void ToggleView()
+		{
+			try
+			{
+				var manager = FirstPerson.FirstPersonEVA.instance != null ? FirstPerson.FirstPersonEVA.instance.fpCameraManager : null;
+				if (manager == null) return;
+				if (manager.isFirstPerson)
+				{
+					// leave first person the way Through The Eyes does it
+					MethodInfo reset = manager.GetType().GetMethod("resetCamera", AnyMember, null, new[] { typeof(Vessel) }, null);
+					if (reset != null) reset.Invoke(manager, new object[] { FlightGlobals.ActiveVessel });
+					else Utils.PostScreenMessage("The view can't be switched from the wrist computer with this version of Through The Eyes");
+				}
+				else
+				{
+					Scene.EnterFirstPerson();
+				}
+				Core.ResetVRPosition();
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Wrist computer could not switch the view: " + e);
+			}
 		}
 
 		void PressHelmet()
