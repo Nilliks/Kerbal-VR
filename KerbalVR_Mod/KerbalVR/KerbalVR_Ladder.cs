@@ -138,7 +138,11 @@ namespace KerbalVR
 
 					rigidBody.velocity = -offset / Time.fixedDeltaTime + Vtgt;
 
-					// todo: orientation?
+					// The hand hangs off the kerbal, so any spin the kerbal still has (from the ladder it just left, a
+					// bump, or the jetpack) moves the hand, and the line above then swings the whole kerbal around the
+					// handhold to compensate: it ends up whirling around its own hand.  Nothing else stops that spin in
+					// this state, so while holding on the kerbal turns exactly as the thing it holds does.
+					rigidBody.angularVelocity = ladderRigidBody ? ladderRigidBody.angularVelocity : Vector3.zero;
 				}
 				else
 				{
