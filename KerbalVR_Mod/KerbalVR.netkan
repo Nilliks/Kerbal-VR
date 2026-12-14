@@ -6,7 +6,7 @@
     "author": [ "Vivero", "JonnyOThan", "Nilliks" ],
     "$kref": "#/ckan/github/Nilliks/Kerbal-VR",
     "$vref": "#/ckan/ksp-avc",
-    "license": "MIT",
+    "license": "GPL-3.0",
     "ksp_version_min": "1.12.3",
     "ksp_version_max": "1.12.99",
     "tags": [ "plugin", "first-person", "crewed" ],
