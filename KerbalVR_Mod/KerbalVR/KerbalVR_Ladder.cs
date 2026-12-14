@@ -38,9 +38,19 @@ namespace KerbalVR
 			OnRelease += OnReleased;
 		}
 
+		// True while this grip started the game's own ladder climbing: the hand then neither moves the kerbal nor lets
+		// go of the ladder when the grip is released (the stick climbs, the jump button lets go).
+		bool m_stockClimb;
+
 		private void OnReleased(Hand hand)
 		{
 			Utils.Log($"VRLadder.OnReleased: {hand.handType} - LadderTransform {LadderTransform.SafeName()}");
+
+			if (m_stockClimb)
+			{
+				m_stockClimb = false;
+				return;
+			}
 
 			if (hand.otherHand.heldObject is VRLadder otherLadder && otherLadder.GrabbedHand == hand.otherHand)
 			{
@@ -95,6 +105,25 @@ namespace KerbalVR
 				var ladderTriggers = AccessTools.FieldRefAccess<KerbalEVA, List<Collider>>(kerbalEVA, "currentLadderTriggers");
 				var evafsm = kerbalEVA.GetComponent<KerbalVR_EVAFSM>();
 
+				// Grip as the "grab ladder" button: start the game's own ladder climbing, as the F key does on a keyboard
+				m_stockClimb = false;
+				if (KerbalVR_EvaBody.vrLadderGripStock && Core.IsVrRunning && !kerbalEVA.OnALadder && !(evafsm != null && evafsm.HoldingOn) &&
+					kerbalEVA.VesselUnderControl && !EVAConstructionModeController.MovementRestricted)
+				{
+					Collider ladderCollider = LadderTransform.GetComponent<Collider>();
+					if (ladderCollider != null && !ladderTriggers.Contains(ladderCollider)) ladderTriggers.Add(ladderCollider);
+
+					KFSMState before = kerbalEVA.fsm.CurrentState;
+					kerbalEVA.fsm.RunEvent(kerbalEVA.On_ladderGrabStart);
+					if (kerbalEVA.fsm.CurrentState != before || kerbalEVA.OnALadder)
+					{
+						m_stockClimb = true;
+						Utils.Log("VRLadder: grip started the stock ladder climb");
+						return;
+					}
+					// the game would not start its climb from the state the kerbal is in: fall back to holding on by hand
+				}
+
 				ladderTriggers.Clear();
 				ladderTriggers.Add(LadderTransform.GetComponent<Collider>());
 
@@ -122,6 +151,7 @@ namespace KerbalVR
 					GrabbedHand = null;
 					return;
 				}
+				if (m_stockClimb) return;
 
 				Vector3 offset = GrabbedHand.GripPosition - LadderTransform.TransformPoint(m_grabbedPosition);
 				Rigidbody rigidBody;
