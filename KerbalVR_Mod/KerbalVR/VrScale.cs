@@ -27,6 +27,14 @@ namespace KerbalVR
 
 		static bool flightCameraScaled;
 
+		// Eye height inside the ship, in metres: one for sitting in a seat, one for moving around the cabin unbuckled.
+		// (Outside on foot is KerbalVR_EvaBody.vrEvaExtraHeight.)
+		public static float vrSeatExtraHeight = 0.0f;
+		public static float vrIvaExtraHeight = 0.0f;
+		public const float MinInsideHeight = -0.3f, MaxInsideHeight = 0.5f;
+		static Transform heightAnchor;
+		static Vector3 heightOffset, heightExpected;
+
 		public static void Load(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrWorldScale), ref vrWorldScale);
@@ -36,6 +44,10 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrEvaWorldScale), ref vrEvaWorldScale);
 			vrEvaWorldScale = vrEvaWorldScale <= 0.0f ? 0.0f : Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
 			KerbalVR_EvaBody.Load(node);
+			node.TryGetValue(nameof(vrSeatExtraHeight), ref vrSeatExtraHeight);
+			node.TryGetValue(nameof(vrIvaExtraHeight), ref vrIvaExtraHeight);
+			vrSeatExtraHeight = Mathf.Clamp(vrSeatExtraHeight, MinInsideHeight, MaxInsideHeight);
+			vrIvaExtraHeight = Mathf.Clamp(vrIvaExtraHeight, MinInsideHeight, MaxInsideHeight);
 			node.TryGetValue(nameof(VrMemoryLog.vrLogMemory), ref VrMemoryLog.vrLogMemory);
 		}
 
@@ -57,6 +69,58 @@ namespace KerbalVR
 			if (eva == evaNow) return;
 			evaNow = eva;
 			Apply();
+		}
+
+		/// <summary>
+		/// Raises or lowers the view inside the ship by moving the anchor the internal camera and the hands share.
+		/// Called every frame (late).  Only our own offset is ever added or taken away, so whatever else places the
+		/// anchor (the seat, FreeIva when unbuckled) keeps working; if something else has moved the anchor since,
+		/// our offset is taken to be gone and is added again.
+		/// </summary>
+		public static void UpdateInsideHeight()
+		{
+			try
+			{
+				Transform anchor = null;
+				float metres = 0.0f;
+				if (Core.IsVrRunning && HighLogic.LoadedSceneIsFlight && InternalCamera.Instance != null && Scene.IsInIVA())
+				{
+					Transform parent = InternalCamera.Instance.transform.parent;
+					if (parent != null && parent.name.EndsWith("VRAnchor"))
+					{
+						anchor = parent;
+						bool seated = FreeIva.KerbalIvaAddon.Instance == null || FreeIva.KerbalIvaAddon.Instance.buckled;
+						metres = seated ? vrSeatExtraHeight : vrIvaExtraHeight;
+					}
+				}
+
+				// take our offset off the anchor we used before, if it is still where we left it
+				if (heightAnchor != null && heightAnchor != anchor)
+				{
+					if (heightAnchor.localPosition == heightExpected) heightAnchor.localPosition -= heightOffset;
+					heightOffset = Vector3.zero;
+				}
+				heightAnchor = anchor;
+				if (anchor == null)
+				{
+					heightOffset = Vector3.zero;
+					return;
+				}
+
+				Vector3 applied = anchor.localPosition == heightExpected ? heightOffset : Vector3.zero;
+				float parentScale = anchor.parent != null ? Mathf.Abs(anchor.parent.lossyScale.y) : 1.0f;
+				Vector3 wanted = Vector3.up * (parentScale > 0.0001f ? metres / parentScale : metres);
+				if (applied != wanted || heightOffset != wanted)
+				{
+					anchor.localPosition += wanted - applied;
+					heightOffset = wanted;
+					heightExpected = anchor.localPosition;
+				}
+			}
+			catch (System.Exception e)
+			{
+				Utils.LogError("Inside eye height failed: " + e);
+			}
 		}
 
 		/// <summary>

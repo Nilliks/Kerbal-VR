@@ -504,6 +504,22 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Extra eye height sitting in a seat: {VrScale.vrSeatExtraHeight:0.00} m");
+			float seatHeight = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrSeatExtraHeight, VrScale.MinInsideHeight, VrScale.MaxInsideHeight) * 50.0f) / 50.0f;
+			if (!Mathf.Approximately(seatHeight, VrScale.vrSeatExtraHeight))
+			{
+				VrScale.vrSeatExtraHeight = seatHeight;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Extra eye height moving around inside the ship: {VrScale.vrIvaExtraHeight:0.00} m");
+			float insideHeight = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrIvaExtraHeight, VrScale.MinInsideHeight, VrScale.MaxInsideHeight) * 50.0f) / 50.0f;
+			if (!Mathf.Approximately(insideHeight, VrScale.vrIvaExtraHeight))
+			{
+				VrScale.vrIvaExtraHeight = insideHeight;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Walking speed outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaWalkSpeed * 100)}%");
 			float walkSpeed = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaWalkSpeed, KerbalVR_EvaBody.MinSpeedScale, KerbalVR_EvaBody.MaxSpeedScale) * 10.0f) / 10.0f;
 			if (!Mathf.Approximately(walkSpeed, KerbalVR_EvaBody.vrEvaWalkSpeed))
@@ -685,6 +701,8 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrBoardWithSprint)] = Format(KerbalVR_EvaBody.vrBoardWithSprint);
 				values[nameof(KerbalVR_EvaBody.vrBoardWithTrigger)] = Format(KerbalVR_EvaBody.vrBoardWithTrigger);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(VrScale.vrSeatExtraHeight)] = VrScale.vrSeatExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(VrScale.vrIvaExtraHeight)] = VrScale.vrIvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values["iva"] = HandProfileManager.Instance.ivaProfile;

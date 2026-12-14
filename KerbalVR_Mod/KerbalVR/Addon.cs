@@ -92,6 +92,7 @@ namespace KerbalVR
 			VrMemoryLog.Update();
 			VrQuality.Update();
 			VrAutoTune.Update();
+			VrScale.UpdateInsideHeight();
 
 			if (m_vrToggle.GetKeyDown() && GameSettings.MODIFIER_KEY.GetKey())
 			{
