@@ -6,8 +6,10 @@ using System.Runtime.InteropServices;
 namespace KerbalVR
 {
 	/// <summary>
-	/// Loads the native VR libraries (and two managed ones) from GameData/KerbalVR/PluginData, so they don't have to be copied into
-	/// KSP_x64_Data/Plugins by an installer.  Once a library is loaded in the process, later requests for it by
+	/// Takes the native VR libraries (and two managed ones) from GameData/KerbalVR/PluginData, so no installer has to
+	/// copy them into the game's own folders.  Tested 2026-12: Unity does NOT use an XRSDKOpenVR.dll that was only
+	/// preloaded from PluginData, so the native ones are copied into KSP_x64_Data/Plugins on first run; preloading
+	/// is only the fallback when that copy fails.  Once a library is loaded in the process, later requests for it by
 	/// name (the SteamVR plugin's DllImport("openvr_api"), Unity loading its OpenVR device) get the loaded copy.
 	/// This must run before the OpenVR device is loaded, i.e. before VR is started for the first time.
 	/// If the files are not in PluginData nothing happens and the copies in KSP_x64_Data/Plugins are used as before.
@@ -58,6 +60,38 @@ namespace KerbalVR
 			}
 		}
 
+		/// <summary>
+		/// Makes sure the native libraries are in KSP_x64_Data/Plugins.  Returns true if they all are.
+		/// </summary>
+		static bool CopyToGamePlugins(string pluginDataPath)
+		{
+			try
+			{
+				string gamePluginsPath = Path.Combine(Path.GetFullPath(UnityEngine.Application.dataPath), "Plugins");
+				foreach (string library in libraries)
+				{
+					string target = Path.Combine(gamePluginsPath, library);
+					if (File.Exists(target)) continue;
+					string source = Path.Combine(pluginDataPath, library);
+					if (!File.Exists(source))
+					{
+						Utils.LogWarning("NativeLoader: missing " + source);
+						return false;
+					}
+					Directory.CreateDirectory(gamePluginsPath);
+					File.Copy(source, target, false);
+					Utils.Log("NativeLoader: copied " + library + " to " + gamePluginsPath);
+				}
+				Utils.Log("NativeLoader: native VR libraries are in " + gamePluginsPath);
+				return true;
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("NativeLoader: could not copy the native VR libraries into the game's Plugins folder: " + e.Message);
+				return false;
+			}
+		}
+
 		public static void Load()
 		{
 			if (done) return;
@@ -78,6 +112,15 @@ namespace KerbalVR
 					return;
 				}
 
+				// Unity only looks for its OpenVR device plugin in KSP_x64_Data/Plugins (a copy loaded from elsewhere is
+				// ignored and the device silently fails to load), so put the files there if they are missing.  The device
+				// is not loaded until VR is first started, so no restart is needed.
+				if (CopyToGamePlugins(pluginDataPath))
+				{
+					return;
+				}
+
+				// could not copy: at least openvr_api can be used from here
 				// lets anything that asks for these libraries by name later find them here too
 				SetDllDirectory(pluginDataPath);
 

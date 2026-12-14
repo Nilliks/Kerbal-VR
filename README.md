@@ -8,7 +8,7 @@ Installation Guide (Start Here): https://github.com/JonnyOThan/Kerbal-VR/wiki/In
 2. Copy the `GameData/KerbalVR` folder into your KSP `GameData` folder.
 3. Start KSP.  The first time, Kerbal VR asks to enable VR in the game's files; choose **Enable VR and restart**.  The game closes, one file (`KSP_x64_Data/globalgamemanagers`) is changed, and the game starts again.
 
-That is all: `vrinstaller.exe` and copying the `KSP_x64_Data` folder are no longer needed (they still work and are still in the download).
+That is all: `vrinstaller.exe` and copying the `KSP_x64_Data` folder are no longer needed: on first start the mod copies its two native VR files into `KSP_x64_Data/Plugins` itself (they still work and are still in the download).
 
 The game always starts on the monitor with VR off.  SteamVR and the headset are only started when you toggle VR mode (Alt+V by default).
 
