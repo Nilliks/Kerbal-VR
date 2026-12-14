@@ -334,6 +334,28 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool hudFuelBar = GUILayout.Toggle(HeadUpDisplay.vrHudFuelBar, " Jetpack fuel bar in the helmet display (upper right)");
+			if (hudFuelBar != HeadUpDisplay.vrHudFuelBar)
+			{
+				HeadUpDisplay.vrHudFuelBar = hudFuelBar;
+				MarkDirty();
+			}
+
+			bool hudFollowHead = GUILayout.Toggle(HeadUpDisplay.vrHudFollowHead, " Compass and readouts follow your head outside");
+			if (hudFollowHead != HeadUpDisplay.vrHudFollowHead)
+			{
+				HeadUpDisplay.vrHudFollowHead = hudFollowHead;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Compass and readouts distance: {Mathf.RoundToInt(HeadUpDisplay.vrHudDistance * 100)} cm");
+			float hudDistance = Mathf.Round(GUILayout.HorizontalSlider(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(hudDistance, HeadUpDisplay.vrHudDistance))
+			{
+				HeadUpDisplay.vrHudDistance = hudDistance;
+				MarkDirty();
+			}
+
 			bool smoothWalking = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaSmoothWalking, " Smooth walking outside (less judder of things close by)");
 			if (smoothWalking != KerbalVR_EvaBody.vrEvaSmoothWalking)
 			{
@@ -517,6 +539,9 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
 				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
+				values[nameof(HeadUpDisplay.vrHudFuelBar)] = Format(HeadUpDisplay.vrHudFuelBar);
+				values[nameof(HeadUpDisplay.vrHudFollowHead)] = Format(HeadUpDisplay.vrHudFollowHead);
+				values[nameof(HeadUpDisplay.vrHudDistance)] = HeadUpDisplay.vrHudDistance.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);

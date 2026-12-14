@@ -43,6 +43,10 @@ namespace KerbalVR
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
 			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
+			node.TryGetValue(nameof(HeadUpDisplay.vrHudFuelBar), ref HeadUpDisplay.vrHudFuelBar);
+			node.TryGetValue(nameof(HeadUpDisplay.vrHudFollowHead), ref HeadUpDisplay.vrHudFollowHead);
+			node.TryGetValue(nameof(HeadUpDisplay.vrHudDistance), ref HeadUpDisplay.vrHudDistance);
+			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaExtraHeight), ref vrEvaExtraHeight);
 			vrEvaExtraHeight = Mathf.Clamp(vrEvaExtraHeight, 0.0f, MaxExtraHeight);
@@ -64,7 +68,6 @@ namespace KerbalVR
 		float m_builtScale = -1;
 		float m_builtCameraScale = -1;
 		int m_helmetLayer;
-		bool m_layerWarned;
 		bool m_helmetFailed;
 
 		Camera m_nearClipCamera;
@@ -178,7 +181,7 @@ namespace KerbalVR
 			if (turn)
 			{
 				Transform anchor = FlightCamera.fetch.transform.parent;
-				bool onGround = false;
+				bool onGround = false, grounded = false;
 				turn = anchor != null && anchor != m_eva.transform && anchor.parent == m_eva.transform;
 				if (turn)
 				{
@@ -192,7 +195,9 @@ namespace KerbalVR
 						m_heightFrame = Time.frameCount;
 						m_heightNow = Mathf.MoveTowards(m_heightNow, targetHeight, Time.unscaledDeltaTime * 2.0f);
 					}
-					turn = (onGround && (vrEvaKeepUpright || vrEvaSmoothWalking)) || m_heightNow > 0.0f;
+					// a jump or a short drop counts as still on the ground, so the view doesn't snap as the feet leave it
+					grounded = onGround || Time.unscaledTime - m_lastGroundTime < 2.0f;
+					turn = (grounded && (vrEvaKeepUpright || vrEvaSmoothWalking)) || m_heightNow > 0.0f;
 				}
 				if (turn)
 				{
@@ -204,7 +209,7 @@ namespace KerbalVR
 					}
 					m_eyeAnchorTurned = true;
 					Vector3 up = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
-					if (onGround && vrEvaKeepUpright)
+					if (grounded && vrEvaKeepUpright)
 					{
 						anchor.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
 					}
@@ -212,7 +217,7 @@ namespace KerbalVR
 					{
 						anchor.localRotation = Quaternion.identity;
 					}
-					anchor.position = m_eva.transform.TransformPoint(m_eyeAnchorLocalPosition) + up * m_heightNow + (onGround ? StepAhead() : Vector3.zero);
+					anchor.position = m_eva.transform.TransformPoint(m_eyeAnchorLocalPosition) + up * m_heightNow + (grounded ? StepAhead() : Vector3.zero);
 				}
 			}
 			if (!turn) ReleaseEyeAnchor();
@@ -268,6 +273,7 @@ namespace KerbalVR
 				UpdateSpeeds(active);
 				UpdateNoFalling(active);
 				KeepUpright();
+				UpdateNearClip(active);
 
 				if (!hideBody && !realisticHelmet && m_forcedOff.Count == 0 && m_helmet == null && m_nearClipCamera == null) return;
 
@@ -350,7 +356,6 @@ namespace KerbalVR
 			if (!show)
 			{
 				if (m_helmet != null && m_helmet.activeSelf) m_helmet.SetActive(false);
-				RestoreNearClip();
 				return;
 			}
 
@@ -387,6 +392,18 @@ namespace KerbalVR
 
 			if (!m_helmet.activeSelf) m_helmet.SetActive(true);
 
+		}
+
+		// The flight camera normally cuts away anything nearer than about 20 cm, which makes the hands vanish when they
+		// come up to the face or the helmet.  While looking out of the kerbal in VR it draws from 3 cm.
+		void UpdateNearClip(bool active)
+		{
+			Camera camera = active && FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			if (camera == null)
+			{
+				RestoreNearClip();
+				return;
+			}
 			if (m_nearClipCamera != null && m_nearClipCamera != camera) RestoreNearClip();
 
 			// anything above our own value means the game set it again (it does on a view change): remember that one
@@ -394,7 +411,7 @@ namespace KerbalVR
 			{
 				if (m_nearClipCamera == null || !Mathf.Approximately(camera.nearClipPlane, m_savedNearClip))
 				{
-					Utils.Log($"Headset helmet: near clip of camera '{camera.name}' {camera.nearClipPlane} -> {HelmetNearClip}");
+					Utils.Log($"First-person EVA: near clip of camera '{camera.name}' {camera.nearClipPlane} -> {HelmetNearClip}");
 				}
 				m_nearClipCamera = camera;
 				m_savedNearClip = camera.nearClipPlane;
@@ -406,17 +423,7 @@ namespace KerbalVR
 		// that has to see the helmet is whichever one draws the layer the copy is on.
 		Camera PickCamera()
 		{
-			int layerBit = 1 << m_helmetLayer;
-			Camera internalCamera = InternalCamera.Instance != null ? InternalCamera.Instance.GetComponent<Camera>() : null;
-			if (internalCamera != null && internalCamera.isActiveAndEnabled && (internalCamera.cullingMask & layerBit) != 0) return internalCamera;
-
-			Camera flightCamera = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-			if (flightCamera != null && (flightCamera.cullingMask & layerBit) == 0 && !m_layerWarned)
-			{
-				m_layerWarned = true;
-				Utils.LogWarning($"Headset helmet: no camera found that draws layer {m_helmetLayer}; using the flight camera");
-			}
-			return flightCamera;
+			return FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
 		}
 
 		void BuildHelmetCopy()
@@ -463,7 +470,8 @@ namespace KerbalVR
 				}
 
 				var piece = new GameObject(renderer.name);
-				piece.layer = renderer.gameObject.layer;
+				// the same layer and camera as the hands, so a hand in front of the helmet is drawn in front of it
+				piece.layer = 0;
 				piece.transform.position = renderer.transform.position;
 				piece.transform.rotation = renderer.transform.rotation;
 				// a baked skinned mesh already includes the scale of its bones
