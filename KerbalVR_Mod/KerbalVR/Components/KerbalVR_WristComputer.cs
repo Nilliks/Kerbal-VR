@@ -182,6 +182,15 @@ namespace KerbalVR
 					m_buildFailed = true;
 					Utils.LogError("Wrist computer stopped: " + e);
 					if (m_root != null) m_root.SetActive(false);
+					// leave the game's menu canvas as it was found
+					try
+					{
+						if (m_hologramOn) StopHologram(InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null);
+					}
+					catch (Exception stopError)
+					{
+						Utils.LogError("Wrist hologram could not be put away: " + stopError);
+					}
 				}
 			}
 		}
