@@ -44,6 +44,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrEvaWorldScale), ref vrEvaWorldScale);
 			vrEvaWorldScale = vrEvaWorldScale <= 0.0f ? 0.0f : Mathf.Clamp(vrEvaWorldScale, MinWorldScale, MaxEvaWorldScale);
 			KerbalVR_EvaBody.Load(node);
+			KerbalVR_WristComputer.Load(node);
 			node.TryGetValue(nameof(vrSeatExtraHeight), ref vrSeatExtraHeight);
 			node.TryGetValue(nameof(vrIvaExtraHeight), ref vrIvaExtraHeight);
 			vrSeatExtraHeight = Mathf.Clamp(vrSeatExtraHeight, MinInsideHeight, MaxInsideHeight);
