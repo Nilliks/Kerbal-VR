@@ -328,7 +328,7 @@ namespace KerbalVR
 		// hologram, so a menu opened with the arm hanging down waits to be looked at.
 		bool LoweredWrist()
 		{
-			Camera head = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			Camera head = HeadCamera();
 			if (head == null) return false;
 			Vector3 toHead = (head.transform.position - m_root.transform.position).normalized;
 			// the hologram faces the wearer along the device's -z

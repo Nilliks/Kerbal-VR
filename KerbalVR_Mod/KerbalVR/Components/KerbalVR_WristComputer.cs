@@ -63,6 +63,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrWristSide), ref vrWristSide);
 			vrWristSide = Mathf.Clamp(vrWristSide, MinWristOffset, MaxWristOffset);
 			LoadHologram(node);
+			LoadMirror(node);
 			node.TryGetValue(nameof(vrWristTwist), ref vrWristTwist);
 			vrWristTwist = Mathf.Clamp(vrWristTwist, MinTwist, MaxTwist);
 		}
@@ -95,7 +96,8 @@ namespace KerbalVR
 		static readonly Color32 ACTIVE = new Color32(34, 76, 108, 255);
 		static readonly Color32 DARK = new Color32(8, 14, 26, 255);
 
-		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS" };
+		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS", "SCREEN" };
+		const int ScreenPage = 4;
 
 		#endregion
 
@@ -141,6 +143,7 @@ namespace KerbalVR
 		bool m_triggerFailed;
 
 		KerbalEVA m_eva;
+		bool m_evaKnown;
 		readonly List<EventEntry> m_actionEvents = new List<EventEntry>();
 		readonly List<EventEntry> m_scienceEvents = new List<EventEntry>();
 		readonly List<EventEntry> m_modEvents = new List<EventEntry>();
@@ -162,6 +165,7 @@ namespace KerbalVR
 				Utils.LogWarning("Wrist hologram could not be put away: " + e.Message);
 			}
 			if (s_current == this) s_current = null;
+			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
 			if (m_scanMaterial != null) Destroy(m_scanMaterial);
 			if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
 			if (m_root != null) Destroy(m_root);
@@ -186,6 +190,7 @@ namespace KerbalVR
 					try
 					{
 						if (m_hologramOn) StopHologram(InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null);
+						if (m_mirrorShowing) HideMirror();
 					}
 					catch (Exception stopError)
 					{
@@ -203,12 +208,18 @@ namespace KerbalVR
 			Hand rightHand = InteractionSystem.Instance != null ? InteractionSystem.Instance.RightHand : null;
 			KerbalEVA eva = null;
 			bool show = vrWristComputer && Core.IsVrRunning && leftHand != null && leftHand.handObject != null &&
-				leftHand.handObject.activeInHierarchy && FlightGlobals.ActiveVessel != null && FlightGlobals.ActiveVessel.isEVA &&
-				(eva = FlightGlobals.ActiveVessel.evaController) != null;
+				leftHand.handObject.activeInHierarchy && FlightGlobals.ActiveVessel != null;
+			if (show)
+			{
+				// outside it is the kerbal's suit computer; inside the ship only the flat screen page applies
+				if (FlightGlobals.ActiveVessel.isEVA) eva = FlightGlobals.ActiveVessel.evaController;
+				show = eva != null || (vrWristInCockpit && Scene.IsInIVA());
+			}
 
 			if (!show)
 			{
 				if (m_hologramOn) StopHologram(leftHand);
+				if (m_mirrorShowing) HideMirror();
 				if (m_root != null && m_root.activeSelf) m_root.SetActive(false);
 				return;
 			}
@@ -216,6 +227,7 @@ namespace KerbalVR
 			if (m_root != null && !Mathf.Approximately(m_builtBrightness, vrWristBrightness))
 			{
 				// the brightness is in the colours, so everything is made again
+				if (m_mirrorShowing) HideMirror();
 				Destroy(m_root);
 				m_root = null;
 				s_flat.Clear();
@@ -224,10 +236,11 @@ namespace KerbalVR
 			if (m_root.transform.parent != leftHand.transform) m_root.transform.SetParent(leftHand.transform, false);
 			if (!m_root.activeSelf) m_root.SetActive(true);
 
-			if (eva != m_eva)
+			if (eva != m_eva || !m_evaKnown)
 			{
+				m_evaKnown = true;
 				m_eva = eva;
-				m_page = 0;
+				m_page = eva != null ? 0 : ScreenPage;
 				m_listOffset = 0;
 				m_confirmHelmet = false;
 				m_signature = null;
@@ -252,10 +265,22 @@ namespace KerbalVR
 			}
 
 			UpdateHologram(leftHand, rightHand);
+			UpdateMirror(rightHand);
 			if (rightHand != null) Touch(rightHand);
 		}
 
 		#region Placement
+
+		// the camera that is the player's head: the ship's inside camera when inside, the flight camera outside
+		static Camera HeadCamera()
+		{
+			if (Scene.IsInIVA() && InternalCamera.Instance != null)
+			{
+				Camera inside = InternalCamera.Instance.GetComponent<Camera>();
+				if (inside != null) return inside;
+			}
+			return FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+		}
 
 		void Place(Hand leftHand)
 		{
@@ -282,7 +307,7 @@ namespace KerbalVR
 			Vector3 towardHand = handRotation * Vector3.forward;
 			Vector3 backOfHand = handRotation * Vector3.left;
 
-			Camera head = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			Camera head = HeadCamera();
 			if (vrWristPredictArm && head != null && space != null)
 			{
 				// Work out where the arm is, the way a game character's arm is posed: the shoulder hangs below and to
@@ -871,7 +896,9 @@ namespace KerbalVR
 		{
 			var s = new StringBuilder();
 			s.Append(m_page).Append('|').Append(m_confirmHelmet).Append('|').Append(m_listOffset).Append('|');
-			if (m_eva == null) return s.ToString();
+			s.Append(m_mirrorWanted).Append('|').Append(m_eva != null).Append('|');
+			Vessel active = FlightGlobals.ActiveVessel;
+			if (m_eva == null) return s.Append(active != null ? active.vesselName : "").ToString();
 			s.Append(m_eva.vessel != null ? m_eva.vessel.vesselName : "").Append('|');
 
 			if (m_confirmHelmet)
@@ -908,10 +935,10 @@ namespace KerbalVR
 			for (int i = m_content.childCount - 1; i >= 0; i--) Destroy(m_content.GetChild(i).gameObject);
 			m_buttons.Clear();
 			m_updaters.Clear();
-			if (m_eva == null) return;
+			if (m_eva == null) m_page = ScreenPage;
 
 			BuildHeader();
-			if (m_confirmHelmet)
+			if (m_confirmHelmet && m_eva != null)
 			{
 				BuildHelmetConfirm();
 			}
@@ -923,6 +950,7 @@ namespace KerbalVR
 					case 1: BuildListPage(m_actionEvents, "Nothing to do right now", 22, 980, 2); break;
 					case 2: BuildListPage(m_scienceEvents, "No science to do right now", 22, 980, 2); break;
 					case 3: BuildModsPage(); break;
+					case ScreenPage: BuildScreenPage(); break;
 				}
 				BuildTabs();
 			}
@@ -935,9 +963,10 @@ namespace KerbalVR
 			Quad(m_content, 0, 0, ScreenW, 62, PANEL, 1);
 			Quad(m_content, 0, 62, ScreenW, 3, ORANGE, 1);
 
-			string name = m_eva.vessel != null ? m_eva.vessel.vesselName : "";
+			Vessel vessel = m_eva != null ? m_eva.vessel : FlightGlobals.ActiveVessel;
+			string name = vessel != null ? vessel.vesselName : "";
 			string trait = "";
-			if (m_eva.part.protoModuleCrew != null && m_eva.part.protoModuleCrew.Count > 0 && m_eva.part.protoModuleCrew[0].experienceTrait != null)
+			if (m_eva != null && m_eva.part.protoModuleCrew != null && m_eva.part.protoModuleCrew.Count > 0 && m_eva.part.protoModuleCrew[0].experienceTrait != null)
 			{
 				trait = m_eva.part.protoModuleCrew[0].experienceTrait.Title ?? "";
 			}
@@ -946,7 +975,8 @@ namespace KerbalVR
 			TextMeshPro clock = Label(m_content, 690, 16, 312, 32, "", CYAN, TextAlignmentOptions.Right, 3);
 			m_updaters.Add(() =>
 			{
-				if (m_eva != null && m_eva.vessel != null) clock.text = "MET " + Clock(m_eva.vessel.missionTime);
+				Vessel current = m_eva != null ? m_eva.vessel : FlightGlobals.ActiveVessel;
+				if (current != null) clock.text = "MET " + Clock(current.missionTime);
 			});
 		}
 
@@ -971,6 +1001,7 @@ namespace KerbalVR
 					Quad(m_content, i * width, 566, width, 6, ORANGE, 3);
 				}
 				Label(m_content, i * width + 10, 586, width - 20, 34, TabNames[i], i == m_page ? TXT : DIM, TextAlignmentOptions.Center, 4);
+				if (m_eva == null && i != ScreenPage) continue; // the suit pages are for outside
 				m_buttons.Add(new TouchButton
 				{
 					area = new Rect(i * width, 560, width, 80),
