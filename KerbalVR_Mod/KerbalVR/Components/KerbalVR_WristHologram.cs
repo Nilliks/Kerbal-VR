@@ -335,7 +335,13 @@ namespace KerbalVR
 			// the hologram faces the wearer along the device's -z
 			float facing = Vector3.Dot(-m_root.transform.forward, toHead);
 			float screenUp = Vector3.Dot(m_root.transform.up, toHead);
-			bool raised = facing > 0.35f || screenUp > 0.6f;
+			// Dropped well below the eyes and out of sight counts as lowered whichever way the screen points.
+			Vector3 toWrist = m_root.transform.position - head.transform.position;
+			float size = Mathf.Max(0.01f, head.transform.lossyScale.y);
+			float drop = -Vector3.Dot(toWrist, head.transform.up) / size;
+			bool outOfSight = Vector3.Dot(toWrist.normalized, head.transform.forward) < 0.5f;
+			bool dropped = drop > 0.45f && outOfSight;
+			bool raised = !dropped && (facing > 0.35f || screenUp > 0.6f);
 			if (raised)
 			{
 				m_wristWasRaised = true;
@@ -343,7 +349,7 @@ namespace KerbalVR
 				return false;
 			}
 			if (!m_wristWasRaised) return false;
-			bool lowered = facing < 0.0f && screenUp < 0.3f;
+			bool lowered = dropped || (facing < 0.0f && screenUp < 0.3f);
 			if (!lowered)
 			{
 				m_wristLoweredSince = -1;
