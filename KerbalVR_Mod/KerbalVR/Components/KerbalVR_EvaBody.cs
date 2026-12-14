@@ -161,6 +161,25 @@ namespace KerbalVR
 		}
 		bool m_instantJump;
 
+		// A few log lines per jump (each change of state for 1.5 s after the jump starts), to see from a play session
+		// what the game does with a jump: which states it goes through and when the upward speed comes and goes.
+		KFSMState m_jumpLogState;
+		float m_jumpLogStart = -10.0f;
+
+		void LogJump(KFSMState state)
+		{
+			if (state == m_jumpLogState) return;
+			bool jumpStarts = state == m_eva.st_jump;
+			if (jumpStarts) m_jumpLogStart = Time.time;
+			m_jumpLogState = state;
+			if (!jumpStarts && Time.time - m_jumpLogStart > 1.5f) return;
+
+			Vector3 velocity = m_eva.part != null && m_eva.part.rb != null ? m_eva.part.rb.velocity : Vector3.zero;
+			float up = Vector3.Dot(velocity, m_eva.transform.up);
+			Utils.Log($"EVA jump: +{Time.time - m_jumpLogStart:0.00} s state '{(state != null ? state.name : "none")}', speed up {up:0.0} m/s, along the ground {(float)m_eva.vessel.horizontalSrfSpeed:0.0} m/s, " +
+				$"landed {m_eva.vessel.Landed}, wait {(m_eva.On_jump_complete != null ? m_eva.On_jump_complete.TimerDuration : -1):0.00} s, instant jump {m_instantJump}");
+		}
+
 		void UpdateSpeeds(bool active)
 		{
 			bool change = active && (!Mathf.Approximately(vrEvaWalkSpeed, 1.0f) || !Mathf.Approximately(vrEvaRunSpeed, 1.0f));
@@ -302,11 +321,15 @@ namespace KerbalVR
 			if (!m_activeNow || m_eva == null || m_eva.fsm == null) return;
 			KFSMState state = m_eva.fsm.CurrentState;
 
-			// instant jump: the push comes on the next physics step instead of after the wind-up
-			if (m_instantJump && state == m_eva.st_jump && m_eva.On_jump_complete != null && m_eva.On_jump_complete.TimerDuration > 0.0)
+			// Instant jump: the push comes on the next physics step instead of after the wind-up.  Only for a jump from
+			// standing, which the game gives a wait of exactly 0.2 s; a jump while walking or running keeps the game's
+			// own run-up wait, because cutting that one stopped those jumps from working.
+			if (m_instantJump && state == m_eva.st_jump && m_eva.On_jump_complete != null &&
+				System.Math.Abs(m_eva.On_jump_complete.TimerDuration - 0.2) < 0.001)
 			{
 				m_eva.On_jump_complete.TimerDuration = 0.0;
 			}
+			LogJump(state);
 
 			// The game sets the kerbal's speed itself every physics step, and on stopping it runs the speed down from
 			// full over 0.3 s (so twice the walking speed coasts twice as far).  It starts that run-down from this
