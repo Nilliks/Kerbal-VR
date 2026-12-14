@@ -26,6 +26,9 @@ namespace KerbalVR
 
 			Instance = this;
 
+			// must happen before VR is first started
+			NativeLoader.Load();
+
 			if (XRSettings.enabled)
 			{
 				// SteamVR was already up when the game booted, so set everything up right away.
