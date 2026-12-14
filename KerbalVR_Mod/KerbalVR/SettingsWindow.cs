@@ -454,6 +454,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool instantJump = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaInstantJump, " Jump at once when the button is pressed outside (no crouch first)");
+			if (instantJump != KerbalVR_EvaBody.vrEvaInstantJump)
+			{
+				KerbalVR_EvaBody.vrEvaInstantJump = instantJump;
+				MarkDirty();
+			}
+
 			bool quickStop = GUILayout.Toggle(KerbalVR_EvaBody.vrEvaQuickStop, " Stop at once when the stick is let go outside");
 			if (quickStop != KerbalVR_EvaBody.vrEvaQuickStop)
 			{
@@ -672,6 +679,7 @@ namespace KerbalVR
 				values[nameof(HeadUpDisplay.vrHudDistance)] = HeadUpDisplay.vrHudDistance.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
+				values[nameof(KerbalVR_EvaBody.vrEvaInstantJump)] = Format(KerbalVR_EvaBody.vrEvaInstantJump);
 				values[nameof(KerbalVR_EvaBody.vrStockLadderGrab)] = Format(KerbalVR_EvaBody.vrStockLadderGrab);
 				values[nameof(KerbalVR_EvaBody.vrLadderGripStock)] = Format(KerbalVR_EvaBody.vrLadderGripStock);
 				values[nameof(KerbalVR_EvaBody.vrBoardWithSprint)] = Format(KerbalVR_EvaBody.vrBoardWithSprint);

@@ -28,6 +28,7 @@ namespace KerbalVR
 		public static float vrEvaExtraHeight = 0.0f; // metres added to your eye height while standing on the ground
 		public const float MaxExtraHeight = 1.5f;
 		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
+		public static bool vrEvaInstantJump = true;   // the jump happens when the button is pressed, without the crouch first
 		public static bool vrEvaQuickStop = true;     // the kerbal stops when the stick is let go instead of coasting on
 		public static bool vrStockLadderGrab = false; // the sprint button grabs a ladder in reach, for the game's own ladder climbing
 		public static bool vrBoardWithSprint = true;  // at a hatch, the sprint button boards (the B key)
@@ -68,6 +69,7 @@ namespace KerbalVR
 			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
+			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
 			node.TryGetValue(nameof(vrLadderGripStock), ref vrLadderGripStock);
 			node.TryGetValue(nameof(vrBoardWithSprint), ref vrBoardWithSprint);
@@ -136,6 +138,30 @@ namespace KerbalVR
 			{
 				m_stumbleChanged = false;
 				m_eva.stumbleThreshold = m_stumbleThreshold;
+			}
+		}
+
+		bool m_jumpChanged;
+		double m_jumpWindUp;
+
+		/// <summary>
+		/// Stock waits for the crouch animation (a timed event out of the jump state) before it pushes the kerbal off the ground.
+		/// In VR that reads as the button not answering, so the wait is cut to one physics step.
+		/// </summary>
+		void UpdateInstantJump(bool active)
+		{
+			bool change = active && vrEvaInstantJump && m_eva.On_jump_complete != null;
+			if (change && !m_jumpChanged)
+			{
+				m_jumpChanged = true;
+				m_jumpWindUp = m_eva.On_jump_complete.TimerDuration;
+				m_eva.On_jump_complete.TimerDuration = 0.02;
+				Utils.Log($"EVA: jump wind-up cut from {m_jumpWindUp:0.00} s to 0.02 s for this kerbal");
+			}
+			else if (!change && m_jumpChanged)
+			{
+				m_jumpChanged = false;
+				if (m_eva.On_jump_complete != null) m_eva.On_jump_complete.TimerDuration = m_jumpWindUp;
 			}
 		}
 
@@ -318,6 +344,7 @@ namespace KerbalVR
 				m_activeNow = active;
 				UpdateSpeeds(active);
 				UpdateNoFalling(active);
+				UpdateInstantJump(active);
 				KeepUpright();
 				UpdateNearClip(active);
 
@@ -661,7 +688,7 @@ namespace KerbalVR
 			if (m_activeNow) VrScale.SetFirstPersonEva(false);
 			m_activeNow = false;
 			ReleaseEyeAnchor();
-			if (m_eva != null) { UpdateSpeeds(false); UpdateNoFalling(false); }
+			if (m_eva != null) { UpdateSpeeds(false); UpdateNoFalling(false); UpdateInstantJump(false); }
 			RestoreNearClip();
 			if (m_helmet != null) m_helmet.SetActive(false);
 		}
