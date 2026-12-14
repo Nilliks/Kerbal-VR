@@ -544,7 +544,7 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			bool wristComputer = GUILayout.Toggle(KerbalVR_WristComputer.vrWristComputer, " Wrist computer on your left arm outside (touch it with your right index finger)");
+			bool wristComputer = WrapToggle(KerbalVR_WristComputer.vrWristComputer, " Wrist computer on your left arm outside (touch it with your right index finger)");
 			if (wristComputer != KerbalVR_WristComputer.vrWristComputer)
 			{
 				KerbalVR_WristComputer.vrWristComputer = wristComputer;
