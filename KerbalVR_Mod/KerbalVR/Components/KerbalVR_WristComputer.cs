@@ -30,6 +30,8 @@ namespace KerbalVR
 		public static float vrWristUpArm = 0.10f;     // metres from the wrist back toward the elbow
 		public const float MinAlongArm = -0.30f, MaxAlongArm = 0.40f;
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
+		public static float vrWristBrightness = 1.0f; // screen brightness; the screen glows by itself and isn't darkened by shadow
+		public const float MinBrightness = 0.5f, MaxBrightness = 2.5f;
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
 		public static float vrWristYaw = 0.0f;        // degrees: swings the hand end of the device sideways
@@ -48,6 +50,8 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrWristUpArm), ref vrWristUpArm);
 			vrWristUpArm = Mathf.Clamp(vrWristUpArm, MinAlongArm, MaxAlongArm);
 			node.TryGetValue(nameof(vrWristPredictArm), ref vrWristPredictArm);
+			node.TryGetValue(nameof(vrWristBrightness), ref vrWristBrightness);
+			vrWristBrightness = Mathf.Clamp(vrWristBrightness, MinBrightness, MaxBrightness);
 			node.TryGetValue(nameof(vrWristArmFollow), ref vrWristArmFollow);
 			vrWristArmFollow = Mathf.Clamp01(vrWristArmFollow);
 			node.TryGetValue(nameof(vrWristPitch), ref vrWristPitch);
@@ -77,18 +81,18 @@ namespace KerbalVR
 		const float HoverDepth = -1500.0f;   // the finger dot shows from here (about 12 cm), and the trigger clicks from here
 		const float PressCooldown = 0.35f;
 
-		static readonly Color32 BG = new Color32(9, 16, 28, 255);
-		static readonly Color32 PANEL = new Color32(18, 30, 48, 255);
-		static readonly Color32 LINE = new Color32(44, 70, 100, 255);
+		static readonly Color32 BG = new Color32(12, 24, 44, 255);
+		static readonly Color32 PANEL = new Color32(26, 46, 76, 255);
+		static readonly Color32 LINE = new Color32(60, 96, 136, 255);
 		static readonly Color32 CYAN = new Color32(96, 214, 235, 255);
 		static readonly Color32 AMBER = new Color32(255, 176, 46, 255);
 		static readonly Color32 ORANGE = new Color32(255, 120, 40, 255);
 		static readonly Color32 GREEN = new Color32(120, 230, 140, 255);
 		static readonly Color32 RED = new Color32(255, 84, 70, 255);
 		static readonly Color32 TXT = new Color32(222, 236, 245, 255);
-		static readonly Color32 DIM = new Color32(120, 150, 175, 255);
-		static readonly Color32 ACTIVE = new Color32(24, 52, 74, 255);
-		static readonly Color32 DARK = new Color32(6, 10, 18, 255);
+		static readonly Color32 DIM = new Color32(140, 170, 195, 255);
+		static readonly Color32 ACTIVE = new Color32(34, 76, 108, 255);
+		static readonly Color32 DARK = new Color32(8, 14, 26, 255);
 
 		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS" };
 
@@ -142,7 +146,9 @@ namespace KerbalVR
 		readonly List<PartResource> m_modResources = new List<PartResource>();
 
 		static Mesh s_quad;
-		static readonly Dictionary<Color32, Material> s_flat = new Dictionary<Color32, Material>();
+		static readonly Dictionary<long, Material> s_flat = new Dictionary<long, Material>();
+		static Shader s_flatShader;
+		float m_builtBrightness = -1;
 
 		void OnDestroy()
 		{
@@ -185,6 +191,13 @@ namespace KerbalVR
 				return;
 			}
 
+			if (m_root != null && !Mathf.Approximately(m_builtBrightness, vrWristBrightness))
+			{
+				// the brightness is in the colours, so everything is made again
+				Destroy(m_root);
+				m_root = null;
+				s_flat.Clear();
+			}
 			if (m_root == null) Build();
 			if (m_root.transform.parent != leftHand.transform) m_root.transform.SetParent(leftHand.transform, false);
 			if (!m_root.activeSelf) m_root.SetActive(true);
@@ -352,6 +365,7 @@ namespace KerbalVR
 		void Build()
 		{
 			m_root = new GameObject("KVR_WristComputer");
+			m_builtBrightness = vrWristBrightness;
 
 			m_font = AssetLoader.Instance != null ? AssetLoader.Instance.GetTmpFont("Futura_Medium_BT") : null;
 			if (m_font == null) m_font = UISkinManager.TMPFont;
@@ -413,17 +427,33 @@ namespace KerbalVR
 			return s_quad;
 		}
 
-		// A material that draws one flat colour without lighting.  The colour is in a 1x1 texture so it works with
-		// any shader that has a main texture.
-		static Material Flat(Color32 colour)
+		// A material that draws one flat colour that glows by itself: no lighting, no shadow.  The colour is in a 1x1
+		// texture so it works with any shader that has a main texture.  Each drawn layer gets its own place in the
+		// drawing order, so the layers stack the same way whether or not the shader keeps track of depth.
+		static Material Flat(Color32 colour, int layer)
 		{
-			if (s_flat.TryGetValue(colour, out Material material) && material != null) return material;
+			colour = Lit(colour);
+			long key = ((long)layer << 32) | ((long)colour.r << 16) | ((long)colour.g << 8) | colour.b;
+			if (s_flat.TryGetValue(key, out Material material) && material != null) return material;
 
-			Shader shader = Shader.Find("KSP/Unlit") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Unlit/Transparent");
-			material = new Material(shader);
+			if (s_flatShader == null)
+			{
+				// Unity's own unlit shaders first: the game's "unlit" one can be swapped by graphics mods for one that isn't
+				s_flatShader = Shader.Find("Unlit/Texture") ?? Shader.Find("Unlit/Transparent") ?? Shader.Find("KSP/Unlit");
+				Utils.Log("Wrist computer screen uses shader: " + (s_flatShader != null ? s_flatShader.name : "none"));
+			}
+			material = new Material(s_flatShader);
 			material.mainTexture = Pixel(colour);
-			s_flat[colour] = material;
+			material.renderQueue = 2400 + Mathf.Clamp(layer, 0, 40);
+			s_flat[key] = material;
 			return material;
+		}
+
+		// the screen's brightness setting, applied to a colour
+		static Color32 Lit(Color32 colour)
+		{
+			float k = vrWristBrightness;
+			return new Color32((byte)Mathf.Min(colour.r * k, 255), (byte)Mathf.Min(colour.g * k, 255), (byte)Mathf.Min(colour.b * k, 255), colour.a);
 		}
 
 		static Texture2D Pixel(Color32 colour)
@@ -443,7 +473,7 @@ namespace KerbalVR
 			quad.transform.localScale = new Vector3(w, h, 1);
 			quad.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
 			var renderer = quad.AddComponent<MeshRenderer>();
-			renderer.sharedMaterial = Flat(colour);
+			renderer.sharedMaterial = Flat(colour, layer);
 			renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			renderer.receiveShadows = false;
 			if (m_layer >= 0) quad.layer = m_layer;
@@ -470,7 +500,7 @@ namespace KerbalVR
 			label.fontSizeMin = 1.0f;
 			label.fontSizeMax = 4000.0f;
 			label.alignment = alignment;
-			label.color = colour;
+			label.color = Lit(colour);
 			label.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 			label.rectTransform.sizeDelta = new Vector2(w, h);
 			go.transform.localPosition = new Vector3(x + w * 0.5f - ScreenW * 0.5f, ScreenH * 0.5f - (y + h * 0.5f), -layer * LayerStep);
@@ -593,7 +623,7 @@ namespace KerbalVR
 				bool glows = pair.Key.StartsWith("LED_");
 				if (glows || lit == null)
 				{
-					renderer.sharedMaterial = Flat(glows ? (Color32)Color.Lerp(colour, Color.white, 0.35f) : (Color32)colour);
+					renderer.sharedMaterial = Flat(glows ? (Color32)Color.Lerp(colour, Color.white, 0.35f) : (Color32)colour, 0);
 				}
 				else
 				{
@@ -1199,7 +1229,7 @@ namespace KerbalVR
 			if (flashing != m_dotFlashing)
 			{
 				m_dotFlashing = flashing;
-				m_fingerDot.GetComponent<MeshRenderer>().sharedMaterial = Flat(flashing ? ORANGE : CYAN);
+				m_fingerDot.GetComponent<MeshRenderer>().sharedMaterial = Flat(flashing ? ORANGE : CYAN, 8);
 			}
 
 			// pulling the right trigger while the dot is on the screen clicks what the dot is over
