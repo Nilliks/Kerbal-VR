@@ -56,6 +56,11 @@ namespace KerbalVR
 				{
 					hand.SummonDialingWand();
 				}
+				else if (KerbalVR_EvaBody.vrBoardWithTrigger && !PartMenuOpen())
+				{
+					// outside, at a hatch, with nothing under the fingers and no part menu to click: the trigger boards
+					FirstPersonKerbalFlight.TryBoardAtHatch("trigger");
+				}
 			}
 			else if (!isPinching && wasPinching)
 			{
@@ -76,6 +81,12 @@ namespace KerbalVR
 			}
 
 			wasPinching = isPinching;
+		}
+
+		static bool PartMenuOpen()
+		{
+			var controller = UIPartActionController.Instance;
+			return controller != null && controller.windows != null && controller.windows.Count > 0;
 		}
 
 		public bool IsPinching()

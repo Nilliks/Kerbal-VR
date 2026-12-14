@@ -583,27 +583,36 @@ namespace KerbalVR
 				eva.ToggleJetpack();
 			}
 		}
+		/// <summary>
+		/// At a hatch, boards the ship as the B key does on a keyboard.  The game itself keeps track of the hatch in reach.
+		/// Returns true if boarding was started.
+		/// </summary>
+		internal static bool TryBoardAtHatch(string button)
+		{
+			KerbalEVA kerbalEVA = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.evaController : null;
+			if (!kerbalEVA || !Core.IsVrRunning || !kerbalEVA.VesselUnderControl || kerbalEVA.IsSeated()) return false;
+			if (kerbalEVA.currentAirlockTrigger == null || kerbalEVA.currentAirlockPart == null) return false;
+
+			try
+			{
+				Utils.Log("Boarding " + kerbalEVA.currentAirlockPart.partInfo.title + " with the " + button);
+				FreeIva.FreeIva.BoardPartFromAirlock(kerbalEVA, false);
+				return true;
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Boarding with the " + button + " failed: " + e);
+				return false;
+			}
+		}
+
 		private void Sprint_OnStateDown(SteamVR_Action_Boolean fromAction, SteamVR_Input_Sources fromSource)
 		{
 			KerbalEVA kerbalEVA = FlightGlobals.ActiveVessel.evaController;
 
 			if (!kerbalEVA) return;
 
-			// At a hatch this button boards, as the B key does on a keyboard.  The game keeps track of the hatch in reach.
-			if (KerbalVR_EvaBody.vrBoardWithSprint && Core.IsVrRunning && kerbalEVA.VesselUnderControl &&
-				kerbalEVA.currentAirlockTrigger != null && kerbalEVA.currentAirlockPart != null && !kerbalEVA.IsSeated())
-			{
-				try
-				{
-					Utils.Log("Boarding " + kerbalEVA.currentAirlockPart.partInfo.title + " with the sprint button");
-					FreeIva.FreeIva.BoardPartFromAirlock(kerbalEVA, false);
-				}
-				catch (Exception e)
-				{
-					Utils.LogError("Boarding with the sprint button failed: " + e);
-				}
-				return;
-			}
+			if (KerbalVR_EvaBody.vrBoardWithSprint && TryBoardAtHatch("sprint button")) return;
 
 			if (kerbalEVA.vessel.situation == Vessel.Situations.SPLASHED ||
 				kerbalEVA.vessel.situation == Vessel.Situations.LANDED ||

@@ -378,6 +378,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool boardWithTrigger = GUILayout.Toggle(KerbalVR_EvaBody.vrBoardWithTrigger, " Trigger boards when you are at a hatch (not while a part menu is open)");
+			if (boardWithTrigger != KerbalVR_EvaBody.vrBoardWithTrigger)
+			{
+				KerbalVR_EvaBody.vrBoardWithTrigger = boardWithTrigger;
+				MarkDirty();
+			}
+
 			bool boardWithSprint = GUILayout.Toggle(KerbalVR_EvaBody.vrBoardWithSprint, " Sprint button boards when you are at a hatch");
 			if (boardWithSprint != KerbalVR_EvaBody.vrBoardWithSprint)
 			{
@@ -584,6 +591,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrStockLadderGrab)] = Format(KerbalVR_EvaBody.vrStockLadderGrab);
 				values[nameof(KerbalVR_EvaBody.vrLadderGripStock)] = Format(KerbalVR_EvaBody.vrLadderGripStock);
 				values[nameof(KerbalVR_EvaBody.vrBoardWithSprint)] = Format(KerbalVR_EvaBody.vrBoardWithSprint);
+				values[nameof(KerbalVR_EvaBody.vrBoardWithTrigger)] = Format(KerbalVR_EvaBody.vrBoardWithTrigger);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaRunSpeed)] = KerbalVR_EvaBody.vrEvaRunSpeed.ToString("0.##", CultureInfo.InvariantCulture);
