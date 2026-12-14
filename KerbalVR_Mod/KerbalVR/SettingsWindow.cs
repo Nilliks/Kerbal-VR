@@ -99,7 +99,58 @@ namespace KerbalVR
 			m_windowRect = GUILayout.Window(m_windowId, m_windowRect, DrawWindow, "KerbalVR Settings");
 		}
 
+		// which drop-down list is open ("" for none); the layout copy is what decides the controls drawn
+		string m_openDropdown = string.Empty, m_layoutOpenDropdown = string.Empty;
+
+		/// <summary>
+		/// A choice shown as one button with the current value; pressing it opens the list of choices underneath.
+		/// Takes no more width than the window, however many choices there are.
+		/// </summary>
+		int Dropdown(string key, int index, string[] labels)
+		{
+			if (labels == null || labels.Length == 0) return index;
+			index = Mathf.Clamp(index, 0, labels.Length - 1);
+			bool open = m_layoutOpenDropdown == key;
+			if (GUILayout.Button(labels[index] + (open ? "   (close)" : "   (change)")))
+			{
+				m_openDropdown = open ? string.Empty : key;
+			}
+			if (open)
+			{
+				for (int i = 0; i < labels.Length; i++)
+				{
+					GUILayout.BeginHorizontal();
+					GUILayout.Space(24);
+					if (GUILayout.Button((i == index ? "> " : "   ") + labels[i]))
+					{
+						index = i;
+						m_openDropdown = string.Empty;
+					}
+					GUILayout.EndHorizontal();
+				}
+			}
+			return index;
+		}
+
 		void DrawWindow(int id)
+		{
+			// long texts wrap onto a second line, so nothing in the list is wider than the window
+			GUISkin skin = GUI.skin;
+			bool toggleWrap = skin.toggle.wordWrap, buttonWrap = skin.button.wordWrap, labelWrap = skin.label.wordWrap;
+			skin.toggle.wordWrap = skin.button.wordWrap = skin.label.wordWrap = true;
+			try
+			{
+				DrawWindowContents();
+			}
+			finally
+			{
+				skin.toggle.wordWrap = toggleWrap;
+				skin.button.wordWrap = buttonWrap;
+				skin.label.wordWrap = labelWrap;
+			}
+		}
+
+		void DrawWindowContents()
 		{
 			// IMGUI needs the same set of controls in the layout pass and the event passes that follow it,
 			// so anything that decides which controls exist is only sampled during layout
@@ -111,6 +162,7 @@ namespace KerbalVR
 				m_layoutAuto = VrQuality.vrAutoResolution;
 				m_layoutTuning = VrAutoTune.Running;
 				m_layoutCanUndoTune = VrAutoTune.CanUndo;
+				m_layoutOpenDropdown = m_openDropdown;
 			}
 
 			GUILayout.BeginVertical();
@@ -155,7 +207,8 @@ namespace KerbalVR
 				VrAudio.ResetNow();
 			}
 
-			m_scroll = GUILayout.BeginScrollView(m_scroll, GUILayout.Height(Mathf.Min(520, Screen.height * 0.6f)));
+			m_scroll.x = 0;
+			m_scroll = GUILayout.BeginScrollView(m_scroll, false, true, GUILayout.Height(Mathf.Min(520, Screen.height * 0.6f)));
 
 			GUILayout.Label("<b>Used only while VR is on</b>");
 
@@ -168,7 +221,7 @@ namespace KerbalVR
 			// one-press tuning
 			if (VrAutoTune.ConsumeDirty()) MarkDirty();
 			GUILayout.Label("Tune the VR graphics for me, to this frame rate:");
-			VrAutoTune.targetIndex = GUILayout.Toolbar(VrAutoTune.targetIndex, VrAutoTune.TargetLabels);
+			VrAutoTune.targetIndex = Dropdown("tune", VrAutoTune.targetIndex, VrAutoTune.TargetLabels);
 			GUILayout.BeginHorizontal();
 			if (m_layoutTuning)
 			{
@@ -226,7 +279,7 @@ namespace KerbalVR
 			// texture detail
 			GUILayout.Label("Texture detail (lower frees a lot of graphics memory; short pause when it changes):");
 			int texIndex = Mathf.Max(0, Array.IndexOf(textureLimitChoices, VrQuality.vrTextureLimit));
-			int newTexIndex = GUILayout.Toolbar(texIndex, textureLimitLabels);
+			int newTexIndex = Dropdown("texture", texIndex, textureLimitLabels);
 			if (newTexIndex != texIndex)
 			{
 				VrQuality.vrTextureLimit = textureLimitChoices[newTexIndex];
@@ -236,7 +289,7 @@ namespace KerbalVR
 			// anti-aliasing
 			GUILayout.Label("Anti-aliasing (MSAA):");
 			int aaIndex = Mathf.Max(0, Array.IndexOf(antiAliasingChoices, VrQuality.vrAntiAliasing));
-			int newAaIndex = GUILayout.Toolbar(aaIndex, antiAliasingLabels);
+			int newAaIndex = Dropdown("aa", aaIndex, antiAliasingLabels);
 			if (newAaIndex != aaIndex || VrQuality.vrAntiAliasing != antiAliasingChoices[newAaIndex])
 			{
 				VrQuality.vrAntiAliasing = antiAliasingChoices[newAaIndex];
@@ -280,7 +333,7 @@ namespace KerbalVR
 
 			GUILayout.Label("Cloud detail (EVE volumetric clouds):");
 			int cloudIndex = Mathf.Max(0, Array.IndexOf(cloudChoices, VrModSwitches.vrCloudUpscaling));
-			int newCloudIndex = GUILayout.Toolbar(cloudIndex, cloudLabels);
+			int newCloudIndex = Dropdown("cloud", cloudIndex, cloudLabels);
 			GUILayout.Label("* may leave faint trails behind moving clouds in VR");
 			if (newCloudIndex != cloudIndex)
 			{
@@ -290,7 +343,7 @@ namespace KerbalVR
 
 			GUILayout.Label("Parallax terrain detail (tessellation):");
 			int tessIndex = Mathf.Max(0, Array.IndexOf(tessellationChoices, VrModSwitches.vrParallaxMaxTessellation));
-			int newTessIndex = GUILayout.Toolbar(tessIndex, tessellationLabels);
+			int newTessIndex = Dropdown("tess", tessIndex, tessellationLabels);
 			if (newTessIndex != tessIndex)
 			{
 				VrModSwitches.vrParallaxMaxTessellation = tessellationChoices[newTessIndex];
@@ -347,6 +400,14 @@ namespace KerbalVR
 			if (!Mathf.Approximately(helmetForward, KerbalVR_EvaBody.vrHelmetForward))
 			{
 				KerbalVR_EvaBody.vrHelmetForward = helmetForward;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Helmet up/down: {Mathf.RoundToInt(KerbalVR_EvaBody.vrHelmetUp * 100)} cm");
+			float helmetUp = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrHelmetUp, KerbalVR_EvaBody.MinHelmetUp, KerbalVR_EvaBody.MaxHelmetUp) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(helmetUp, KerbalVR_EvaBody.vrHelmetUp))
+			{
+				KerbalVR_EvaBody.vrHelmetUp = helmetUp;
 				MarkDirty();
 			}
 
@@ -496,11 +557,11 @@ namespace KerbalVR
 
 				GUILayout.Label("Hands in the cockpit:");
 				int ivaIndex = Mathf.Max(0, Array.IndexOf(m_handProfileNames, hands.ivaProfile));
-				int newIvaIndex = GUILayout.Toolbar(ivaIndex, m_handProfileNames);
+				int newIvaIndex = Dropdown("handsIva", ivaIndex, m_handProfileNames);
 
 				GUILayout.Label("Hands outside (EVA):");
 				int evaIndex = Mathf.Max(0, Array.IndexOf(m_handProfileNames, hands.evaProfile));
-				int newEvaIndex = GUILayout.Toolbar(evaIndex, m_handProfileNames);
+				int newEvaIndex = Dropdown("handsEva", evaIndex, m_handProfileNames);
 
 				if (newIvaIndex != ivaIndex || newEvaIndex != evaIndex)
 				{
@@ -603,6 +664,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrRealisticHelmet)] = Format(KerbalVR_EvaBody.vrRealisticHelmet);
 				values[nameof(KerbalVR_EvaBody.vrHelmetScale)] = KerbalVR_EvaBody.vrHelmetScale.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrHelmetForward)] = KerbalVR_EvaBody.vrHelmetForward.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrHelmetUp)] = KerbalVR_EvaBody.vrHelmetUp.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaKeepUpright)] = Format(KerbalVR_EvaBody.vrEvaKeepUpright);
 				values[nameof(KerbalVR_EvaBody.vrEvaNoFalling)] = Format(KerbalVR_EvaBody.vrEvaNoFalling);
 				values[nameof(HeadUpDisplay.vrHudFuelBar)] = Format(HeadUpDisplay.vrHudFuelBar);

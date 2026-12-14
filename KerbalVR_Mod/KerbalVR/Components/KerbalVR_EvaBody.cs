@@ -39,7 +39,10 @@ namespace KerbalVR
 		// shows.  This slides it forward until the rim of the opening comes into the edge of the view.
 		public static float vrHelmetForward = 0.10f;
 		public const float MinHelmetForward = -0.05f, MaxHelmetForward = 0.20f;
+		public static float vrHelmetUp = 0.0f;
+		public const float MinHelmetUp = -0.15f, MaxHelmetUp = 0.15f;
 		float m_builtForward = float.NaN;
+		float m_builtUp = float.NaN;
 		bool m_helmetPlacementLogged;
 
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
@@ -55,6 +58,8 @@ namespace KerbalVR
 			vrHelmetScale = Mathf.Clamp(vrHelmetScale, MinHelmetScale, MaxHelmetScale);
 			node.TryGetValue(nameof(vrHelmetForward), ref vrHelmetForward);
 			vrHelmetForward = Mathf.Clamp(vrHelmetForward, MinHelmetForward, MaxHelmetForward);
+			node.TryGetValue(nameof(vrHelmetUp), ref vrHelmetUp);
+			vrHelmetUp = Mathf.Clamp(vrHelmetUp, MinHelmetUp, MaxHelmetUp);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
 			node.TryGetValue(nameof(vrEvaNoFalling), ref vrEvaNoFalling);
 			node.TryGetValue(nameof(HeadUpDisplay.vrHudFuelBar), ref HeadUpDisplay.vrHudFuelBar);
@@ -420,16 +425,17 @@ namespace KerbalVR
 
 			// the camera's parents carry the VR world size setting; cancel it so the helmet keeps its real size
 			float cameraScale = Mathf.Max(0.0001f, camera.transform.lossyScale.x);
-			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale) || !Mathf.Approximately(m_builtCameraScale, cameraScale) || m_builtForward != vrHelmetForward)
+			if (m_helmet.transform.parent != camera.transform || !Mathf.Approximately(m_builtScale, vrHelmetScale) || !Mathf.Approximately(m_builtCameraScale, cameraScale) || m_builtForward != vrHelmetForward || m_builtUp != vrHelmetUp)
 			{
 				m_builtScale = vrHelmetScale;
 				m_builtCameraScale = cameraScale;
 				m_builtForward = vrHelmetForward;
+				m_builtUp = vrHelmetUp;
 				Transform t = m_helmet.transform;
 				t.SetParent(camera.transform, false);
 				t.localRotation = m_helmetRotation;
 				t.localScale = Vector3.one * (vrHelmetScale / cameraScale);
-				Vector3 centre = HeadCentreFromEyes + Vector3.forward * vrHelmetForward;
+				Vector3 centre = HeadCentreFromEyes + Vector3.forward * vrHelmetForward + Vector3.up * vrHelmetUp;
 				t.localPosition = centre / cameraScale - t.localRotation * Vector3.Scale(t.localScale, m_helmetCentre);
 
 				if (!m_helmetPlacementLogged)
@@ -443,7 +449,7 @@ namespace KerbalVR
 						Vector3 c = camera.transform.InverseTransformPoint(b.center) * cameraScale;
 						text.Append($" {piece.name}: middle ({c.x:0.00}, {c.y:0.00}, {c.z:0.00}) m from the eyes, about {b.size.x:0.00} x {b.size.y:0.00} x {b.size.z:0.00} m, layer {piece.gameObject.layer}, shader {(piece.sharedMaterial != null && piece.sharedMaterial.shader != null ? piece.sharedMaterial.shader.name : "none")};");
 					}
-					Utils.Log($"Headset helmet placed on camera '{camera.name}' (near clip {camera.nearClipPlane:0.###}, draws layer 0: {(camera.cullingMask & 1) != 0}), size {vrHelmetScale:0.00}, forward {vrHelmetForward:0.00} m:{text}");
+					Utils.Log($"Headset helmet placed on camera '{camera.name}' (near clip {camera.nearClipPlane:0.###}, draws layer 0: {(camera.cullingMask & 1) != 0}), size {vrHelmetScale:0.00}, forward {vrHelmetForward:0.00} m, up {vrHelmetUp:0.00} m:{text}");
 				}
 			}
 
