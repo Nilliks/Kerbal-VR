@@ -591,6 +591,15 @@ namespace KerbalVR
 			}
 		}
 
+		// the coordinate axis (plus or minus x, y or z) closest to a direction
+		static Vector3 NearestAxis(Vector3 direction)
+		{
+			float x = Mathf.Abs(direction.x), y = Mathf.Abs(direction.y), z = Mathf.Abs(direction.z);
+			if (x >= y && x >= z) return new Vector3(Mathf.Sign(direction.x), 0.0f, 0.0f);
+			if (y >= z) return new Vector3(0.0f, Mathf.Sign(direction.y), 0.0f);
+			return new Vector3(0.0f, 0.0f, Mathf.Sign(direction.z));
+		}
+
 		void BuildHelmetCopy()
 		{
 			Transform source = m_eva.helmetTransform;
@@ -684,6 +693,13 @@ namespace KerbalVR
 			// at the moment of copying, and the head moves with the idle animation, so the helmet sat differently each time.
 			Vector3 kerbalUp = Quaternion.Inverse(source.rotation) * m_eva.transform.up;
 			Vector3 kerbalForward = Quaternion.Inverse(source.rotation) * m_eva.transform.forward;
+			// The kerbal's "up" seen from the helmet still moves with the animation (the spine sways, the head nods), which
+			// would tip the helmet a little differently on each load.  The helmet's own axis nearest to it does not move.
+			Vector3 measuredUp = kerbalUp;
+			Vector3 axisUp = NearestAxis(kerbalUp);
+			float upOff = Vector3.Angle(kerbalUp, axisUp);
+			bool upFromAxis = upOff < 30.0f;
+			if (upFromAxis) kerbalUp = axisUp;
 			root.transform.position = Vector3.zero;
 			root.transform.rotation = Quaternion.identity;
 
@@ -712,7 +728,9 @@ namespace KerbalVR
 			Vector3 up = Vector3.ProjectOnPlane(kerbalUp, forward);
 			if (up.sqrMagnitude < 1.0e-6f) up = Vector3.up;
 			m_helmetRotation = Quaternion.Inverse(Quaternion.LookRotation(forward, up.normalized));
-			Utils.Log($"Headset helmet: straight ahead taken from {facing}");
+			Utils.Log($"Headset helmet: straight ahead taken from {facing}; up taken from {(upFromAxis ? "the helmet's own axis" : "the kerbal's stance (changes between loads)")} " +
+				$"{axisUp.ToString("0")}, {upOff:0.0} deg from the kerbal's up {measuredUp.ToString("0.000")}; " +
+				$"in the helmet's space: middle {bounds.center.ToString("0.000")}, size {bounds.size.ToString("0.000")}, straight ahead {forward.ToString("0.000")}");
 			m_builtScale = -1;
 			m_builtGlass = float.NaN;
 			m_helmet = root;
