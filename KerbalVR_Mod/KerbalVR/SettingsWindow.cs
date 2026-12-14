@@ -135,12 +135,13 @@ namespace KerbalVR
 
 		// A tick box in the game's skin has a fixed narrow width with its text running out to the right, so it can't
 		// wrap: with wrapping on, the text is squeezed into that width, one letter per line.  The box and the text are
-		// drawn as two things instead: the box by itself, and the text as a label that wraps and can be clicked too.
+		// drawn as two things instead: the box by itself, and the text as a label that wraps.
 		static bool WrapToggle(bool value, string text)
 		{
 			GUILayout.BeginHorizontal();
 			bool newValue = GUILayout.Toggle(value, GUIContent.none, GUILayout.Width(22));
-			if (GUILayout.Button(text.TrimStart(), GUI.skin.label)) newValue = !newValue;
+			// only the box takes the click: with the text clickable too, a stray click anywhere on a line flipped the setting
+			GUILayout.Label(text.TrimStart());
 			GUILayout.EndHorizontal();
 			return newValue;
 		}
@@ -536,7 +537,7 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
-			GUILayout.Label($"Nearest thing drawn outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaNearClip * 100)} cm  (3 keeps hands visible near the face; 21 is the game's own, try it if far things show through each other)");
+			GUILayout.Label($"Nearest thing drawn outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaNearClip * 100)} cm  (low keeps hands visible near the face; 21 is the game's own; under about 5 the sunlit world turns black, so it is not allowed lower)");
 			float nearClip = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaNearClip, KerbalVR_EvaBody.MinNearClip, KerbalVR_EvaBody.MaxNearClip) * 100.0f) / 100.0f;
 			if (!Mathf.Approximately(nearClip, KerbalVR_EvaBody.vrEvaNearClip))
 			{
