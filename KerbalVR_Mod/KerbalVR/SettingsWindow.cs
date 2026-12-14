@@ -26,7 +26,8 @@ namespace KerbalVR
 		ApplicationLauncherButton m_button;
 		bool m_visible;
 		bool m_dirty;
-		Rect m_windowRect = new Rect(300, 80, 460, 10);
+		const float WindowWidth = 460, ContentWidth = WindowWidth - 60;
+		Rect m_windowRect = new Rect(300, 80, WindowWidth, 10);
 		int m_windowId;
 		string m_status = string.Empty;
 		Vector2 m_scroll;
@@ -209,6 +210,9 @@ namespace KerbalVR
 
 			m_scroll.x = 0;
 			m_scroll = GUILayout.BeginScrollView(m_scroll, false, true, GUILayout.Height(Mathf.Min(520, Screen.height * 0.6f)));
+			// A scroll view lets its contents be any width, and a wrapping text then shrinks to one letter per line.
+			// A fixed width, a little under the window's, gives the texts a line length to wrap to.
+			GUILayout.BeginVertical(GUILayout.Width(ContentWidth));
 
 			GUILayout.Label("<b>Used only while VR is on</b>");
 
@@ -603,6 +607,7 @@ namespace KerbalVR
 				}
 			}
 
+			GUILayout.EndVertical();
 			GUILayout.EndScrollView();
 
 			if (!string.IsNullOrEmpty(m_status)) GUILayout.Label(m_status);
