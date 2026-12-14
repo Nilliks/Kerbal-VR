@@ -25,20 +25,29 @@ namespace KerbalVR
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristComputer = true;
-		public static float vrWristSize = 1.0f;       // 1 = sized for a real forearm
-		public const float MinWristSize = 0.5f, MaxWristSize = 2.0f;
-		public static float vrWristAlongArm = 0.15f;  // metres from the controller back toward the elbow
-		public const float MinAlongArm = 0.0f, MaxAlongArm = 0.35f;
+		public static float vrWristScale = 0.8f;      // 1 = sized for a real forearm
+		public const float MinWristSize = 0.4f, MaxWristSize = 2.0f;
+		public static float vrWristUpArm = 0.10f;     // metres from the wrist back toward the elbow
+		public const float MinAlongArm = -0.10f, MaxAlongArm = 0.35f;
+		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
+		public static float vrWristLift = 0.0f;       // metres off the arm, out of the screen
+		public static float vrWristSide = 0.0f;       // metres sideways across the arm
+		public const float MinWristOffset = -0.15f, MaxWristOffset = 0.15f;
 		public static float vrWristTwist = 0.0f;      // degrees turned around the arm, like turning a bracelet
 		public const float MinTwist = -180.0f, MaxTwist = 180.0f;
 
 		public static void Load(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrWristComputer), ref vrWristComputer);
-			node.TryGetValue(nameof(vrWristSize), ref vrWristSize);
-			vrWristSize = Mathf.Clamp(vrWristSize, MinWristSize, MaxWristSize);
-			node.TryGetValue(nameof(vrWristAlongArm), ref vrWristAlongArm);
-			vrWristAlongArm = Mathf.Clamp(vrWristAlongArm, MinAlongArm, MaxAlongArm);
+			node.TryGetValue(nameof(vrWristScale), ref vrWristScale);
+			vrWristScale = Mathf.Clamp(vrWristScale, MinWristSize, MaxWristSize);
+			node.TryGetValue(nameof(vrWristUpArm), ref vrWristUpArm);
+			vrWristUpArm = Mathf.Clamp(vrWristUpArm, MinAlongArm, MaxAlongArm);
+			node.TryGetValue(nameof(vrWristPredictArm), ref vrWristPredictArm);
+			node.TryGetValue(nameof(vrWristLift), ref vrWristLift);
+			vrWristLift = Mathf.Clamp(vrWristLift, MinWristOffset, MaxWristOffset);
+			node.TryGetValue(nameof(vrWristSide), ref vrWristSide);
+			vrWristSide = Mathf.Clamp(vrWristSide, MinWristOffset, MaxWristOffset);
 			node.TryGetValue(nameof(vrWristTwist), ref vrWristTwist);
 			vrWristTwist = Mathf.Clamp(vrWristTwist, MinTwist, MaxTwist);
 		}
@@ -55,7 +64,7 @@ namespace KerbalVR
 		const float PressDepth = -60.0f;     // about 5 mm in front of the glass counts as touching
 		const float BehindDepth = 450.0f;    // a fingertip further behind than this is not a touch
 		const float ReleaseDepth = -130.0f;  // the finger must come back out this far before the next touch
-		const float HoverDepth = -900.0f;    // the finger dot shows from here
+		const float HoverDepth = -1500.0f;   // the finger dot shows from here (about 12 cm), and the trigger clicks from here
 		const float PressCooldown = 0.35f;
 
 		static readonly Color32 BG = new Color32(9, 16, 28, 255);
@@ -109,6 +118,11 @@ namespace KerbalVR
 		float m_confirmShownAt;
 		bool m_fingerDown;
 		float m_lastPress;
+		float m_flashUntil;
+		Vector3 m_armAxis;
+		bool m_dotFlashing;
+		SteamVR_Action_Boolean_Source m_trigger;
+		bool m_triggerFailed;
 
 		KerbalEVA m_eva;
 		readonly List<EventEntry> m_actionEvents = new List<EventEntry>();
@@ -172,7 +186,7 @@ namespace KerbalVR
 				m_signature = null;
 			}
 
-			Place();
+			Place(leftHand);
 			MatchLayer(leftHand);
 
 			if (m_confirmHelmet && Time.unscaledTime - m_confirmShownAt > 10.0f) m_confirmHelmet = false;
@@ -195,15 +209,103 @@ namespace KerbalVR
 
 		#region Placement
 
-		void Place()
+		void Place(Hand leftHand)
 		{
-			// In the controller's space +z points forward out of the hand, +y is the thumb side and, for the left
-			// hand, -x is the back of the hand.  The model's own axes: +x toward the hand, +y out of the screen,
-			// +z away from the wearer when the arm is held across the chest.
-			Quaternion onArm = Quaternion.LookRotation(Vector3.down, Vector3.left);
-			m_root.transform.localRotation = onArm * Quaternion.AngleAxis(vrWristTwist, Vector3.right);
-			m_root.transform.localPosition = new Vector3(0.0f, -0.03f, -vrWristAlongArm);
-			m_root.transform.localScale = Vector3.one * vrWristSize;
+			Transform hand = leftHand.transform;
+			Transform space = hand.parent; // the play space: real metres, y up
+
+			// The model's own axes: +x toward the hand, +y out of the screen, +z away from the wearer when the arm
+			// is held across the chest.  In the controller's space +z points forward out of the hand, +y is the
+			// thumb side and, for the left hand, -x is the back of the hand.
+			Quaternion handRotation = hand.localRotation;
+			Vector3 wrist = hand.localPosition + handRotation * new Vector3(0.0f, -0.03f, -0.15f);
+			try
+			{
+				// the wrist is where the tracked hand's wrist bone is; the controller's own origin is out in front of the hand
+				Transform bone = leftHand.handSkeleton != null ? leftHand.handSkeleton.wrist : null;
+				if (bone != null && space != null) wrist = space.InverseTransformPoint(bone.position);
+				else if (bone != null) wrist = bone.position;
+			}
+			catch (Exception)
+			{
+				// the skeleton isn't ready yet
+			}
+
+			Vector3 towardHand = handRotation * Vector3.forward;
+			Vector3 backOfHand = handRotation * Vector3.left;
+
+			Camera head = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+			if (vrWristPredictArm && head != null && space != null)
+			{
+				// Work out where the arm is, the way a game character's arm is posed: the shoulder hangs below and to
+				// the left of the head, the elbow is where an upper arm and a forearm of normal length meet between
+				// the shoulder and the wrist, bending down and outward.
+				Vector3 headPosition = space.InverseTransformPoint(head.transform.position);
+				Vector3 headForward = space.InverseTransformDirection(head.transform.forward);
+				headForward.y = 0;
+				if (headForward.sqrMagnitude < 0.0001f)
+				{
+					headForward = space.InverseTransformDirection(head.transform.up);
+					headForward.y = 0;
+				}
+				headForward.Normalize();
+				Vector3 headRight = Vector3.Cross(Vector3.up, headForward);
+
+				Vector3 shoulder = headPosition - Vector3.up * 0.22f - headRight * 0.19f - headForward * 0.07f;
+				const float upperArm = 0.30f, forearm = 0.27f;
+
+				Vector3 reach = wrist - shoulder;
+				float distance = reach.magnitude;
+				if (distance > 0.001f)
+				{
+					Vector3 direction = reach / distance;
+					Vector3 elbow;
+					if (distance >= upperArm + forearm - 0.005f)
+					{
+						// arm out straight
+						elbow = wrist - direction * forearm;
+					}
+					else
+					{
+						distance = Mathf.Max(distance, Mathf.Abs(upperArm - forearm) + 0.005f);
+						float along = (upperArm * upperArm - forearm * forearm + distance * distance) / (2 * distance);
+						float out2 = upperArm * upperArm - along * along;
+						Vector3 bend = Vector3.down - headRight * 0.6f - headForward * 0.3f;
+						bend -= direction * Vector3.Dot(bend, direction);
+						if (bend.sqrMagnitude < 0.0001f) bend = Vector3.down - direction * Vector3.Dot(Vector3.down, direction);
+						elbow = shoulder + direction * along + bend.normalized * Mathf.Sqrt(Mathf.Max(out2, 0));
+					}
+
+					Vector3 predicted = wrist - elbow;
+					if (predicted.sqrMagnitude > 0.0001f)
+					{
+						predicted.Normalize();
+						// a little smoothing, so small head movements don't shake the device
+						if (m_armAxis.sqrMagnitude < 0.5f) m_armAxis = predicted;
+						m_armAxis = Vector3.Slerp(m_armAxis, predicted, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 25)).normalized;
+						towardHand = m_armAxis;
+					}
+				}
+			}
+			else
+			{
+				m_armAxis = Vector3.zero;
+			}
+
+			// the screen faces the way the back of the hand faces, as far as the arm's direction allows
+			Vector3 screenOut = backOfHand - towardHand * Vector3.Dot(backOfHand, towardHand);
+			if (screenOut.sqrMagnitude < 0.0001f) screenOut = Vector3.up - towardHand * Vector3.Dot(Vector3.up, towardHand);
+			screenOut.Normalize();
+			Vector3 away = Vector3.Cross(towardHand, screenOut);
+
+			Quaternion rotation = Quaternion.LookRotation(away, screenOut) * Quaternion.AngleAxis(vrWristTwist, Vector3.right);
+			// the sliders move it in its own directions: x up the arm, y off the arm (out of the screen), z sideways
+			Vector3 position = wrist + rotation * new Vector3(-vrWristUpArm, vrWristLift, vrWristSide);
+
+			// kept relative to the hand, so it moves with the hand when the hand is updated again just before drawing
+			m_root.transform.localRotation = Quaternion.Inverse(handRotation) * rotation;
+			m_root.transform.localPosition = Quaternion.Inverse(handRotation) * (position - hand.localPosition);
+			m_root.transform.localScale = Vector3.one * vrWristScale;
 		}
 
 		void MatchLayer(Hand leftHand)
@@ -1039,32 +1141,71 @@ namespace KerbalVR
 			if (m_fingerDot.gameObject.activeSelf != hovering) m_fingerDot.gameObject.SetActive(hovering);
 			if (hovering) m_fingerDot.localPosition = new Vector3(finger.x, finger.y, -8 * LayerStep);
 
+			// the dot turns orange for a moment when a press is taken
+			bool flashing = Time.unscaledTime < m_flashUntil;
+			if (flashing != m_dotFlashing)
+			{
+				m_dotFlashing = flashing;
+				m_fingerDot.GetComponent<MeshRenderer>().sharedMaterial = Flat(flashing ? ORANGE : CYAN);
+			}
+
+			// pulling the right trigger while the dot is on the screen clicks what the dot is over
+			bool triggered = false;
+			if (hovering && !m_triggerFailed)
+			{
+				try
+				{
+					if (m_trigger == null) m_trigger = SteamVR_Input.GetBooleanAction("default", "PinchIndex")[SteamVR_Input_Sources.RightHand];
+					triggered = m_trigger.stateDown;
+				}
+				catch (Exception e)
+				{
+					m_triggerFailed = true;
+					Utils.LogWarning("Wrist computer can't read the trigger: " + e.Message);
+				}
+			}
+
+			// pushing the fingertip onto the glass also clicks
 			bool touching = over && depth >= PressDepth && depth < BehindDepth;
+			bool touched = false;
 			if (m_fingerDown)
 			{
 				// wait for the finger to come away again
 				if (!over || depth < ReleaseDepth || depth >= BehindDepth) m_fingerDown = false;
-				return;
 			}
-			if (!touching || Time.unscaledTime - m_lastPress < PressCooldown) return;
+			else if (touching)
+			{
+				m_fingerDown = true;
+				touched = true;
+			}
 
-			m_fingerDown = true;
+			if (!triggered && !touched) return;
+			if (Time.unscaledTime - m_lastPress < PressCooldown) return;
 			m_lastPress = Time.unscaledTime;
+			m_flashUntil = Time.unscaledTime + 0.2f;
+
+			int hit = -1;
 			for (int i = 0; i < m_buttons.Count; i++)
 			{
-				if (!m_buttons[i].area.Contains(new Vector2(x, y))) continue;
-				HapticUtils.Light(SteamVR_Input_Sources.RightHand);
-				try
+				if (m_buttons[i].area.Contains(new Vector2(x, y)))
 				{
-					m_buttons[i].onPress();
+					hit = i;
+					break;
 				}
-				catch (Exception e)
-				{
-					Utils.LogError("Wrist computer button failed: " + e);
-				}
-				m_signature = null; // redraw at once
-				break;
 			}
+			Utils.Log($"Wrist computer {(triggered ? "trigger" : "touch")} at {x:0},{y:0}, finger {-depth * ScreenMetres / ScreenW * 1000:0} mm off the glass, {(hit < 0 ? "no button there" : "button " + hit)}");
+			if (hit < 0) return;
+
+			HapticUtils.Light(SteamVR_Input_Sources.RightHand);
+			try
+			{
+				m_buttons[hit].onPress();
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Wrist computer button failed: " + e);
+			}
+			m_signature = null; // redraw at once
 		}
 
 		#endregion
