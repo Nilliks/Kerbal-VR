@@ -606,8 +606,8 @@ namespace KerbalVR
 			root.transform.position = source.position;
 			root.transform.rotation = source.rotation;
 
-			bool haveBounds = false;
-			Bounds bounds = new Bounds();
+			var copies = new List<Renderer>();
+			var visorCopies = new List<Renderer>();
 			int copied = 0;
 			var names = new System.Text.StringBuilder();
 
@@ -664,8 +664,8 @@ namespace KerbalVR
 				copy.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 				if (!isVisor) copy.receiveShadows = renderer.receiveShadows;
 
-				// measured on the copy: a skinned renderer's own bounds are only a loose box around its bones
-				if (haveBounds) bounds.Encapsulate(copy.bounds); else { bounds = copy.bounds; haveBounds = true; }
+				copies.Add(copy);
+				if (isVisor) visorCopies.Add(copy);
 				copied++;
 				m_helmetLayer = piece.layer;
 				names.Append(renderer.name).Append(renderer is SkinnedMeshRenderer ? " (skinned), " : ", ");
@@ -679,9 +679,40 @@ namespace KerbalVR
 				return;
 			}
 
-			m_helmetCentre = root.transform.InverseTransformPoint(bounds.center);
-			// the helmet faces the way the kerbal faces; on the headset that becomes straight ahead
-			m_helmetRotation = Quaternion.Inverse(m_eva.transform.rotation) * source.rotation;
+			// Everything from here is worked out in the helmet's own space (the copy stood at the origin, unturned), so the
+			// result is the same on every load.  It used to be taken from where the kerbal's head happened to be turned
+			// at the moment of copying, and the head moves with the idle animation, so the helmet sat differently each time.
+			Vector3 kerbalUp = Quaternion.Inverse(source.rotation) * m_eva.transform.up;
+			Vector3 kerbalForward = Quaternion.Inverse(source.rotation) * m_eva.transform.forward;
+			root.transform.position = Vector3.zero;
+			root.transform.rotation = Quaternion.identity;
+
+			// measured on the copies: a skinned renderer's own bounds are only a loose box around its bones
+			Bounds bounds = copies[0].bounds;
+			foreach (Renderer copy in copies) bounds.Encapsulate(copy.bounds);
+			m_helmetCentre = bounds.center;
+
+			// straight ahead is from the middle of the helmet to the middle of its visor, which is the same on every load;
+			// only without a visor piece does it fall back on the way the kerbal faces
+			Vector3 forward = kerbalForward;
+			string facing = "the kerbal's facing (no visor piece)";
+			if (visorCopies.Count > 0)
+			{
+				Bounds visor = visorCopies[0].bounds;
+				foreach (Renderer copy in visorCopies) visor.Encapsulate(copy.bounds);
+				Vector3 toVisor = visor.center - bounds.center;
+				if (toVisor.magnitude > 0.01f * bounds.size.magnitude)
+				{
+					// the visor's middle sits above or below the helmet's middle by a fixed amount; only the level part counts
+					Vector3 level = Vector3.ProjectOnPlane(toVisor, kerbalUp);
+					forward = level.sqrMagnitude > 1.0e-8f ? level.normalized : toVisor.normalized;
+					facing = "the visor";
+				}
+			}
+			Vector3 up = Vector3.ProjectOnPlane(kerbalUp, forward);
+			if (up.sqrMagnitude < 1.0e-6f) up = Vector3.up;
+			m_helmetRotation = Quaternion.Inverse(Quaternion.LookRotation(forward, up.normalized));
+			Utils.Log($"Headset helmet: straight ahead taken from {facing}");
 			m_builtScale = -1;
 			m_builtGlass = float.NaN;
 			m_helmet = root;
