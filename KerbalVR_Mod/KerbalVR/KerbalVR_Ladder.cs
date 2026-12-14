@@ -107,6 +107,14 @@ namespace KerbalVR
 
 				// Grip as the "grab ladder" button: start the game's own ladder climbing, as the F key does on a keyboard
 				m_stockClimb = false;
+
+				// Already climbing the game's way: another grip changes nothing.  (Without this the grip would pull the
+				// kerbal off the game's ladder into the hand-over-hand hold, and letting go would drop it.)
+				if (KerbalVR_EvaBody.vrLadderGripStock && Core.IsVrRunning && (kerbalEVA.OnALadder || kerbalEVA.fsm.CurrentState == kerbalEVA.st_ladder_acquire))
+				{
+					m_stockClimb = true;
+					return;
+				}
 				if (KerbalVR_EvaBody.vrLadderGripStock && Core.IsVrRunning && !kerbalEVA.OnALadder && !(evafsm != null && evafsm.HoldingOn) &&
 					kerbalEVA.VesselUnderControl && !EVAConstructionModeController.MovementRestricted)
 				{
