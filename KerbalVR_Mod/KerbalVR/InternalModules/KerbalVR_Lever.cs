@@ -181,7 +181,7 @@ namespace KerbalVR.InternalModules
 
 		public void OnDestroy()
 		{
-			ivaLever.OnDestroy();
+			if (ivaLever != null) ivaLever.OnDestroy();
 		}
 
 		internal void PlayStepSound()

@@ -57,9 +57,22 @@ namespace KerbalVR
 		static readonly Vector3 HeadCentreFromEyes = new Vector3(0.0f, -0.02f, -0.09f);
 		// the flight camera normally doesn't draw anything this close
 		// nearest distance the flight camera draws while you look out of the kerbal (the game's own is about 0.21 m)
-		public static float vrEvaNearClip = 0.03f;
+		public static float vrEvaNearClip = 0.05f;
 		public const float MinNearClip = 0.03f, MaxNearClip = 0.21f;
-		static float HelmetNearClip => Mathf.Clamp(vrEvaNearClip, MinNearClip, MaxNearClip);
+		static float HelmetNearClip
+		{
+			get
+			{
+				float near = Mathf.Clamp(vrEvaNearClip, MinNearClip, MaxNearClip);
+				// The camera draws out to 750 km.  Numbers that size are only kept to about 6 cm, so a nearest distance
+				// under half of that (3.125 cm) vanishes when the two are added: the picture's depth then can't be turned
+				// back into distance and the lighting comes out black (seen at 0.03 and 0.031, gone at 0.032).
+				// Keep the nearest distance above the smallest step the furthest distance can hold.
+				Camera camera = FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
+				if (camera != null) near = Mathf.Max(near, camera.farClipPlane * 6.2e-8f);
+				return Mathf.Min(near, MaxNearClip);
+			}
+		}
 		float m_setNearClip;
 
 		public static void Load(ConfigNode node)
