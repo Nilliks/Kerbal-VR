@@ -504,6 +504,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Nearest thing drawn outside: {Mathf.RoundToInt(KerbalVR_EvaBody.vrEvaNearClip * 100)} cm  (3 keeps hands visible near the face; 21 is the game's own, try it if far things show through each other)");
+			float nearClip = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_EvaBody.vrEvaNearClip, KerbalVR_EvaBody.MinNearClip, KerbalVR_EvaBody.MaxNearClip) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(nearClip, KerbalVR_EvaBody.vrEvaNearClip))
+			{
+				KerbalVR_EvaBody.vrEvaNearClip = nearClip;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Extra eye height sitting in a seat: {VrScale.vrSeatExtraHeight:0.00} m");
 			float seatHeight = Mathf.Round(GUILayout.HorizontalSlider(VrScale.vrSeatExtraHeight, VrScale.MinInsideHeight, VrScale.MaxInsideHeight) * 50.0f) / 50.0f;
 			if (!Mathf.Approximately(seatHeight, VrScale.vrSeatExtraHeight))
@@ -701,6 +709,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrBoardWithSprint)] = Format(KerbalVR_EvaBody.vrBoardWithSprint);
 				values[nameof(KerbalVR_EvaBody.vrBoardWithTrigger)] = Format(KerbalVR_EvaBody.vrBoardWithTrigger);
 				values[nameof(KerbalVR_EvaBody.vrEvaExtraHeight)] = KerbalVR_EvaBody.vrEvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_EvaBody.vrEvaNearClip)] = KerbalVR_EvaBody.vrEvaNearClip.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrSeatExtraHeight)] = VrScale.vrSeatExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrIvaExtraHeight)] = VrScale.vrIvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaWalkSpeed)] = KerbalVR_EvaBody.vrEvaWalkSpeed.ToString("0.##", CultureInfo.InvariantCulture);

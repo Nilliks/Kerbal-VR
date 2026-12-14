@@ -49,7 +49,11 @@ namespace KerbalVR
 		// where the middle of a head is, seen from between the eyes (metres: right, up, forward)
 		static readonly Vector3 HeadCentreFromEyes = new Vector3(0.0f, -0.02f, -0.09f);
 		// the flight camera normally doesn't draw anything this close
-		const float HelmetNearClip = 0.03f;
+		// nearest distance the flight camera draws while you look out of the kerbal (the game's own is about 0.21 m)
+		public static float vrEvaNearClip = 0.03f;
+		public const float MinNearClip = 0.03f, MaxNearClip = 0.21f;
+		static float HelmetNearClip => Mathf.Clamp(vrEvaNearClip, MinNearClip, MaxNearClip);
+		float m_setNearClip;
 
 		public static void Load(ConfigNode node)
 		{
@@ -69,6 +73,7 @@ namespace KerbalVR
 			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
+			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
 			node.TryGetValue(nameof(vrLadderGripStock), ref vrLadderGripStock);
@@ -496,9 +501,16 @@ namespace KerbalVR
 			}
 			if (m_nearClipCamera != null && m_nearClipCamera != camera) RestoreNearClip();
 
+			// the setting was changed in the menu: start again from the game's value
+			if (m_nearClipCamera == camera && !Mathf.Approximately(m_setNearClip, HelmetNearClip) && Mathf.Approximately(camera.nearClipPlane, m_setNearClip))
+			{
+				RestoreNearClip();
+			}
+
 			// anything above our own value means the game set it again (it does on a view change): remember that one
 			if (camera.nearClipPlane > HelmetNearClip)
 			{
+				m_setNearClip = HelmetNearClip;
 				if (m_nearClipCamera == null || !Mathf.Approximately(camera.nearClipPlane, m_savedNearClip))
 				{
 					Utils.Log($"First-person EVA: near clip of camera '{camera.name}' {camera.nearClipPlane} -> {HelmetNearClip}");
