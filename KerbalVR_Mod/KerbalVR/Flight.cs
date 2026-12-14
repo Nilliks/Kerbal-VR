@@ -593,10 +593,19 @@ namespace KerbalVR
 			if (!kerbalEVA || !Core.IsVrRunning || !kerbalEVA.VesselUnderControl || kerbalEVA.IsSeated()) return false;
 			if (kerbalEVA.currentAirlockTrigger == null || kerbalEVA.currentAirlockPart == null) return false;
 
+			// The game boards through its own "Boarding Part" event, only from standing, floating, swimming or resting on
+			// a ladder; run that same event, so everything the B key does happens here too: the "no free seat" message,
+			// the kerbal's inventory being stored, the question about carried science, and Free IVA putting you in the seat.
+			if (EVAConstructionModeController.MovementRestricted || kerbalEVA.fsm == null || !kerbalEVA.fsm.Started ||
+				kerbalEVA.fsm.CurrentState == null || !kerbalEVA.fsm.CurrentState.StateEvents.Contains(kerbalEVA.On_boardPart))
+			{
+				return false;
+			}
+
 			try
 			{
 				Utils.Log("Boarding " + kerbalEVA.currentAirlockPart.partInfo.title + " with the " + button);
-				FreeIva.FreeIva.BoardPartFromAirlock(kerbalEVA, false);
+				kerbalEVA.fsm.RunEvent(kerbalEVA.On_boardPart);
 				return true;
 			}
 			catch (Exception e)
