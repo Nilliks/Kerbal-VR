@@ -35,6 +35,7 @@ namespace KerbalVR
 		bool m_layoutCanRestart;
 		bool m_layoutShowFps;
 		bool m_layoutAuto;
+		bool m_layoutTuning, m_layoutCanUndoTune;
 		float m_pendingScatterRange = -1;
 
 		static readonly int[] cloudChoices = { -1, 0, 6, 8, 9 };
@@ -108,6 +109,8 @@ namespace KerbalVR
 				m_layoutCanRestart = Core.IsVrInitialized && !Core.IsVrBusy;
 				m_layoutShowFps = Core.IsVrRunning && VrQuality.MeasuredFps > 0;
 				m_layoutAuto = VrQuality.vrAutoResolution;
+				m_layoutTuning = VrAutoTune.Running;
+				m_layoutCanUndoTune = VrAutoTune.CanUndo;
 			}
 
 			GUILayout.BeginVertical();
@@ -161,6 +164,23 @@ namespace KerbalVR
 			{
 				GUILayout.Label($"Frame rate: {VrQuality.MeasuredFps:0} fps");
 			}
+
+			// one-press tuning
+			if (VrAutoTune.ConsumeDirty()) MarkDirty();
+			GUILayout.Label("Tune the VR graphics for me, to this frame rate:");
+			VrAutoTune.targetIndex = GUILayout.Toolbar(VrAutoTune.targetIndex, VrAutoTune.TargetLabels);
+			GUILayout.BeginHorizontal();
+			if (m_layoutTuning)
+			{
+				if (GUILayout.Button("Stop tuning")) VrAutoTune.Cancel();
+			}
+			else
+			{
+				if (GUILayout.Button("Tune now (stand still for about a minute)")) VrAutoTune.Start();
+				if (m_layoutCanUndoTune && GUILayout.Button("Undo")) VrAutoTune.Undo();
+			}
+			GUILayout.EndHorizontal();
+			if (!string.IsNullOrEmpty(VrAutoTune.Status)) GUILayout.Label(VrAutoTune.Status);
 
 			GUILayout.Label(VrQuality.vrAutoResolution
 				? $"Maximum resolution: {Mathf.RoundToInt(VrQuality.vrRenderScale * 100)}%  (now using {Mathf.RoundToInt(VrQuality.CurrentRenderScale * 100)}%)"
