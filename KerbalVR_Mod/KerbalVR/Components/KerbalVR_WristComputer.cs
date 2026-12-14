@@ -21,7 +21,7 @@ namespace KerbalVR
 	/// from GameData/KerbalVR/PluginData/WristComputer/eva_wrist_unit.obj; the screen is drawn here.
 	/// </summary>
 	[KSPAddon(KSPAddon.Startup.Flight, false)]
-	public class KerbalVR_WristComputer : MonoBehaviour
+	public partial class KerbalVR_WristComputer : MonoBehaviour
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristComputer = true;
@@ -62,6 +62,7 @@ namespace KerbalVR
 			vrWristLift = Mathf.Clamp(vrWristLift, MinWristOffset, MaxWristOffset);
 			node.TryGetValue(nameof(vrWristSide), ref vrWristSide);
 			vrWristSide = Mathf.Clamp(vrWristSide, MinWristOffset, MaxWristOffset);
+			LoadHologram(node);
 			node.TryGetValue(nameof(vrWristTwist), ref vrWristTwist);
 			vrWristTwist = Mathf.Clamp(vrWristTwist, MinTwist, MaxTwist);
 		}
@@ -152,6 +153,17 @@ namespace KerbalVR
 
 		void OnDestroy()
 		{
+			try
+			{
+				if (m_hologramOn) StopHologram(InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null);
+			}
+			catch (Exception e)
+			{
+				Utils.LogWarning("Wrist hologram could not be put away: " + e.Message);
+			}
+			if (s_current == this) s_current = null;
+			if (m_scanMaterial != null) Destroy(m_scanMaterial);
+			if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
 			if (m_root != null) Destroy(m_root);
 			if (m_textMaterial != null) Destroy(m_textMaterial);
 		}
@@ -187,6 +199,7 @@ namespace KerbalVR
 
 			if (!show)
 			{
+				if (m_hologramOn) StopHologram(leftHand);
 				if (m_root != null && m_root.activeSelf) m_root.SetActive(false);
 				return;
 			}
@@ -229,6 +242,7 @@ namespace KerbalVR
 				for (int i = 0; i < m_updaters.Count; i++) m_updaters[i]();
 			}
 
+			UpdateHologram(leftHand, rightHand);
 			if (rightHand != null) Touch(rightHand);
 		}
 
@@ -432,8 +446,14 @@ namespace KerbalVR
 		// drawing order, so the layers stack the same way whether or not the shader keeps track of depth.
 		static Material Flat(Color32 colour, int layer)
 		{
+			return FlatAt(colour, 2400 + Mathf.Clamp(layer, 0, 40));
+		}
+
+		// queue: the place in the drawing order (see-through things are 3000 and up)
+		static Material FlatAt(Color32 colour, int queue)
+		{
 			colour = Lit(colour);
-			long key = ((long)layer << 32) | ((long)colour.r << 16) | ((long)colour.g << 8) | colour.b;
+			long key = ((long)queue << 32) | ((long)colour.a << 24) | ((long)colour.r << 16) | ((long)colour.g << 8) | colour.b;
 			if (s_flat.TryGetValue(key, out Material material) && material != null) return material;
 
 			if (s_flatShader == null)
@@ -444,7 +464,7 @@ namespace KerbalVR
 			}
 			material = new Material(s_flatShader);
 			material.mainTexture = Pixel(colour);
-			material.renderQueue = 2400 + Mathf.Clamp(layer, 0, 40);
+			material.renderQueue = queue;
 			s_flat[key] = material;
 			return material;
 		}
@@ -1220,7 +1240,9 @@ namespace KerbalVR
 			float x = finger.x + ScreenW * 0.5f, y = ScreenH * 0.5f - finger.y, depth = finger.z;
 			bool over = x >= 0 && x <= ScreenW && y >= 0 && y <= ScreenH;
 
-			bool hovering = over && depth > HoverDepth && depth < BehindDepth;
+			// a finger pointing at the hologram above the screen isn't pointing at the screen
+			bool hovering = over && depth > HoverDepth && depth < BehindDepth && !Fresh(s_overHologramFrame);
+			if (hovering) s_overScreenFrame = Time.frameCount;
 			if (m_fingerDot.gameObject.activeSelf != hovering) m_fingerDot.gameObject.SetActive(hovering);
 			if (hovering) m_fingerDot.localPosition = new Vector3(finger.x, finger.y, -8 * LayerStep);
 
@@ -1249,7 +1271,7 @@ namespace KerbalVR
 			}
 
 			// pushing the fingertip onto the glass also clicks
-			bool touching = over && depth >= PressDepth && depth < BehindDepth;
+			bool touching = hovering && depth >= PressDepth;
 			bool touched = false;
 			if (m_fingerDown)
 			{

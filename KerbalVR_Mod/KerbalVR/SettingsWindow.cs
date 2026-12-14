@@ -559,6 +559,21 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool wristHologram = WrapToggle(KerbalVR_WristComputer.vrWristHologram, " Part menus show as a hologram above the wrist computer (menu button on the right hand)");
+			if (wristHologram != KerbalVR_WristComputer.vrWristHologram)
+			{
+				KerbalVR_WristComputer.vrWristHologram = wristHologram;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Hologram size: {Mathf.RoundToInt(KerbalVR_WristComputer.vrHologramSize * 100)}%");
+			float hologramSize = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrHologramSize, KerbalVR_WristComputer.MinHologramSize, KerbalVR_WristComputer.MaxHologramSize) * 10.0f) / 10.0f;
+			if (!Mathf.Approximately(hologramSize, KerbalVR_WristComputer.vrHologramSize))
+			{
+				KerbalVR_WristComputer.vrHologramSize = hologramSize;
+				MarkDirty();
+			}
+
 			GUILayout.Label($"Wrist computer screen brightness: {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristBrightness * 100)}%");
 			float wristBrightness = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristBrightness, KerbalVR_WristComputer.MinBrightness, KerbalVR_WristComputer.MaxBrightness) * 10.0f) / 10.0f;
 			if (!Mathf.Approximately(wristBrightness, KerbalVR_WristComputer.vrWristBrightness))
@@ -841,6 +856,8 @@ namespace KerbalVR
 				values[nameof(KerbalVR_WristComputer.vrWristPitch)] = KerbalVR_WristComputer.vrWristPitch.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristYaw)] = KerbalVR_WristComputer.vrWristYaw.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristBrightness)] = KerbalVR_WristComputer.vrWristBrightness.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_WristComputer.vrWristHologram)] = Format(KerbalVR_WristComputer.vrWristHologram);
+				values[nameof(KerbalVR_WristComputer.vrHologramSize)] = KerbalVR_WristComputer.vrHologramSize.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristTwist)] = KerbalVR_WristComputer.vrWristTwist.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrSeatExtraHeight)] = VrScale.vrSeatExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrIvaExtraHeight)] = VrScale.vrIvaExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);

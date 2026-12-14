@@ -149,6 +149,10 @@ namespace KerbalVR
 			m_pdaCanvasAnchor.gameObject.SetActive(true);
 			m_pdaCanvasAnchor.SetParent(hand.transform, false);
 			m_pdaCanvasAnchor.localPosition = hand.handType == SteamVR_Input_Sources.LeftHand ? pdaPosition_Left : pdaPosition_Right;
+			m_pdaCanvasAnchor.localRotation = pdaRotation;
+			m_pdaCanvasAnchor.localScale = Vector3.one * pdaScale;
+			// on the left hand the wrist computer may take it from here and show it as a hologram
+			KerbalVR_WristComputer.OnMenuCarried(hand, m_pdaCanvasAnchor);
 		}
 
 		IEnumerator ConfigureHandheldCanvases(Canvas[] canvases, bool running)
@@ -705,7 +709,8 @@ namespace KerbalVR
 
 		static bool MenuHeld(VRUIHand hand)
 		{
-			return hand.RightClickAction.state || hand.PinchState;
+			// a trigger pulled while pointing at the wrist computer or its hologram is a click there, not a call for the menu
+			return hand.RightClickAction.state || (hand.PinchState && !KerbalVR_WristComputer.OwnsTrigger(hand.GetComponent<Hand>()));
 		}
 
 		static bool AnyPartMenuOpen()
@@ -744,6 +749,7 @@ namespace KerbalVR
 			var uiHand = m_hand.UIHand;
 			bool released = uiHand.RightClickAction.stateUp || (UsePinchAsMouseButton == Mouse.Buttons.Right && uiHand.PinchUp);
 			if (!released) return;
+			if (KerbalVR_WristComputer.OwnsTrigger(m_hand)) return;
 
 			bool openedOwnMenu = m_openedOwnMenu;
 			m_openedOwnMenu = false;
@@ -893,13 +899,20 @@ namespace KerbalVR
 				var raycaster = canvas.GetComponent<BaseRaycaster>();
 
 				pointerData.Reset();
-				pointerData.position = raycaster.eventCamera.WorldToScreenPoint(m_hand.FingertipPosition);
+				// as a hologram on the wrist computer the menu has a cursor and is clicked with the trigger
+				bool hologram = KerbalVR_WristComputer.HologramPointer(m_hand, out Vector3 hologramPoint, out bool hologramPressed);
+				pointerData.position = raycaster.eventCamera.WorldToScreenPoint(hologram ? hologramPoint : m_hand.FingertipPosition);
 				raycaster.Raycast(pointerData, m_RaycastResultCache);
 
 				Vector3 toFinger = m_hand.FingertipPosition - canvas.transform.position;
 				float distance = Vector3.Dot(toFinger, -canvas.transform.forward);
 
-				if (!m_PAWFingertipLatched && distance < m_hand.FingertipRadius && distance > -m_hand.FingertipRadius)
+				if (hologram)
+				{
+					m_PAWFingertipState = hologramPressed;
+					m_PAWFingertipLatched = false;
+				}
+				else if (!m_PAWFingertipLatched && distance < m_hand.FingertipRadius && distance > -m_hand.FingertipRadius)
 				{
 					m_PAWFingertipState = distance < 0;
 					if (m_PAWFingertipState)
