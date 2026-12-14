@@ -30,6 +30,10 @@ namespace KerbalVR
 		public static float vrWristUpArm = 0.10f;     // metres from the wrist back toward the elbow
 		public const float MinAlongArm = -0.10f, MaxAlongArm = 0.35f;
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
+		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
+		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
+		public static float vrWristYaw = 0.0f;        // degrees: swings the hand end of the device sideways
+		public const float MinWristTilt = -60.0f, MaxWristTilt = 60.0f;
 		public static float vrWristLift = 0.0f;       // metres off the arm, out of the screen
 		public static float vrWristSide = 0.0f;       // metres sideways across the arm
 		public const float MinWristOffset = -0.15f, MaxWristOffset = 0.15f;
@@ -44,6 +48,12 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrWristUpArm), ref vrWristUpArm);
 			vrWristUpArm = Mathf.Clamp(vrWristUpArm, MinAlongArm, MaxAlongArm);
 			node.TryGetValue(nameof(vrWristPredictArm), ref vrWristPredictArm);
+			node.TryGetValue(nameof(vrWristArmFollow), ref vrWristArmFollow);
+			vrWristArmFollow = Mathf.Clamp01(vrWristArmFollow);
+			node.TryGetValue(nameof(vrWristPitch), ref vrWristPitch);
+			vrWristPitch = Mathf.Clamp(vrWristPitch, MinWristTilt, MaxWristTilt);
+			node.TryGetValue(nameof(vrWristYaw), ref vrWristYaw);
+			vrWristYaw = Mathf.Clamp(vrWristYaw, MinWristTilt, MaxWristTilt);
 			node.TryGetValue(nameof(vrWristLift), ref vrWristLift);
 			vrWristLift = Mathf.Clamp(vrWristLift, MinWristOffset, MaxWristOffset);
 			node.TryGetValue(nameof(vrWristSide), ref vrWristSide);
@@ -103,6 +113,7 @@ namespace KerbalVR
 		Transform m_content;
 		Transform m_fingerDot;
 		TMP_FontAsset m_font;
+		Material m_textMaterial;
 		bool m_buildFailed;
 
 		readonly List<TouchButton> m_buttons = new List<TouchButton>();
@@ -136,6 +147,7 @@ namespace KerbalVR
 		void OnDestroy()
 		{
 			if (m_root != null) Destroy(m_root);
+			if (m_textMaterial != null) Destroy(m_textMaterial);
 		}
 
 		void LateUpdate()
@@ -270,7 +282,7 @@ namespace KerbalVR
 						distance = Mathf.Max(distance, Mathf.Abs(upperArm - forearm) + 0.005f);
 						float along = (upperArm * upperArm - forearm * forearm + distance * distance) / (2 * distance);
 						float out2 = upperArm * upperArm - along * along;
-						Vector3 bend = Vector3.down - headRight * 0.6f - headForward * 0.3f;
+						Vector3 bend = Vector3.down * 0.5f - headRight - headForward * 0.2f;
 						bend -= direction * Vector3.Dot(bend, direction);
 						if (bend.sqrMagnitude < 0.0001f) bend = Vector3.down - direction * Vector3.Dot(Vector3.down, direction);
 						elbow = shoulder + direction * along + bend.normalized * Mathf.Sqrt(Mathf.Max(out2, 0));
@@ -283,7 +295,10 @@ namespace KerbalVR
 						// a little smoothing, so small head movements don't shake the device
 						if (m_armAxis.sqrMagnitude < 0.5f) m_armAxis = predicted;
 						m_armAxis = Vector3.Slerp(m_armAxis, predicted, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 25)).normalized;
-						towardHand = m_armAxis;
+						// A wrist can only bend so far, and the hand is the part that is really tracked: the device turns
+						// mostly with the hand and is only pulled part of the way toward the predicted forearm.
+						Vector3 pulled = Vector3.Slerp(towardHand, m_armAxis, vrWristArmFollow);
+						towardHand = Vector3.RotateTowards(towardHand, pulled, 35.0f * Mathf.Deg2Rad, 0.0f).normalized;
 					}
 				}
 			}
@@ -298,7 +313,8 @@ namespace KerbalVR
 			screenOut.Normalize();
 			Vector3 away = Vector3.Cross(towardHand, screenOut);
 
-			Quaternion rotation = Quaternion.LookRotation(away, screenOut) * Quaternion.AngleAxis(vrWristTwist, Vector3.right);
+			Quaternion rotation = Quaternion.LookRotation(away, screenOut) * Quaternion.AngleAxis(vrWristTwist, Vector3.right) *
+				Quaternion.AngleAxis(vrWristYaw, Vector3.up) * Quaternion.AngleAxis(vrWristPitch, Vector3.forward);
 			// the sliders move it in its own directions: x up the arm, y off the arm (out of the screen), z sideways
 			Vector3 position = wrist + rotation * new Vector3(-vrWristUpArm, vrWristLift, vrWristSide);
 
@@ -339,6 +355,13 @@ namespace KerbalVR
 
 			m_font = AssetLoader.Instance != null ? AssetLoader.Instance.GetTmpFont("Futura_Medium_BT") : null;
 			if (m_font == null) m_font = UISkinManager.TMPFont;
+			if (m_font != null && m_font.material != null)
+			{
+				// The words are drawn before anything see-through.  Otherwise the helmet's glass, which is see-through and
+				// right in front of the eyes, can be drawn first and hide the words when the device is close to the face.
+				m_textMaterial = new Material(m_font.material);
+				m_textMaterial.renderQueue = 2450;
+			}
 
 			m_model = new GameObject("Model");
 			m_model.transform.SetParent(m_root.transform, false);
@@ -440,6 +463,7 @@ namespace KerbalVR
 			go.transform.SetParent(parent, false);
 			var label = go.AddComponent<TextMeshPro>();
 			if (m_font != null) label.font = m_font;
+			if (m_textMaterial != null) label.fontSharedMaterial = m_textMaterial;
 			label.richText = false;
 			label.enableWordWrapping = false;
 			label.enableAutoSizing = true;
