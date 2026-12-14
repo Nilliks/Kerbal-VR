@@ -34,6 +34,9 @@ namespace KerbalVR
 		MeshRenderer m_shineRenderer, m_smudgeRenderer;
 		Material m_shineMaterial, m_smudgeMaterial;
 		bool m_logged;
+		// Sprites/Default blends instead of adding: there the brightness goes in the alpha and the hue in the colour,
+		// or the full alpha would paint the visor solid
+		bool m_blends;
 		int m_failures;
 
 		/// <summary>Turns the visor piece into glass.  False if it could not (the caller then hides the piece).</summary>
@@ -46,7 +49,7 @@ namespace KerbalVR
 				foreach (string name in AdditiveShaders)
 				{
 					shader = Shader.Find(name);
-					if (shader != null) { shaderName = name; break; }
+					if (shader != null) { shaderName = name; m_blends = name == "Sprites/Default"; break; }
 				}
 				if (shader == null)
 				{
@@ -62,7 +65,7 @@ namespace KerbalVR
 				m_smudgeColours = new Color32[m_positions.Length];
 
 				m_shineMaterial = MakeMaterial(shader, Texture2D.whiteTexture, 3100);
-				m_smudgeMaterial = MakeMaterial(shader, SmudgeTexture(), 3101);
+				m_smudgeMaterial = MakeMaterial(shader, SmudgeTexture(m_blends), 3101);
 
 				filter.sharedMesh = m_shineMesh;
 				m_shineRenderer = renderer;
@@ -76,7 +79,7 @@ namespace KerbalVR
 				Prepare(m_smudgeRenderer, m_smudgeMaterial);
 
 				Utils.Log($"Headset helmet: glass built with {m_positions.Length} corners, shader '{shaderName}' " +
-					$"(has _TintColor {m_shineMaterial.HasProperty("_TintColor")}, has _MainTex {m_shineMaterial.HasProperty("_MainTex")})");
+					$"({(m_blends ? "blends instead of adding, " : "")}has _TintColor {m_shineMaterial.HasProperty("_TintColor")}, has _MainTex {m_shineMaterial.HasProperty("_MainTex")})");
 				return true;
 			}
 			catch (Exception e)
@@ -291,7 +294,7 @@ namespace KerbalVR
 		// ---------------- the smudge picture ----------------
 
 		/// <summary>Greasy patches, hairline scratches and dust, as brightness; the same picture every time.</summary>
-		static Texture2D SmudgeTexture()
+		static Texture2D SmudgeTexture(bool blends)
 		{
 			if (s_smudges != null) return s_smudges;
 
@@ -363,8 +366,9 @@ namespace KerbalVR
 			for (int i = 0; i < pixels.Length; i++)
 			{
 				byte b = (byte)Mathf.RoundToInt(Mathf.Clamp01(value[i]) * 255.0f);
-				// the brightness goes in the colour (for shaders that add colour) and in the alpha (for ones that blend)
-				pixels[i] = new Color32(b, b, b, b);
+				// The adding shader multiplies colour by alpha, so brightness in both would come out squared: it goes in
+				// the colour there, and in the alpha for the shader that blends.
+				pixels[i] = blends ? new Color32(255, 255, 255, b) : new Color32(b, b, b, 255);
 			}
 			s_smudges = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = "KerbalVR helmet glass smudges" };
 			s_smudges.wrapMode = TextureWrapMode.Repeat;
@@ -489,8 +493,8 @@ namespace KerbalVR
 				// smudges scatter the light that falls on them: bright toward the sun, barely there otherwise
 				Vector3 smudge = sunColour * (glare * 0.55f + streak * 0.6f + glint * 0.5f) + surroundings * (0.05f + rim * 0.05f);
 
-				m_shineColours[i] = ToColour(shine, strength);
-				m_smudgeColours[i] = ToColour(smudge, strength);
+				m_shineColours[i] = ToColour(shine, strength, m_blends);
+				m_smudgeColours[i] = ToColour(smudge, strength, m_blends);
 			}
 
 			m_shineMesh.colors32 = m_shineColours;
@@ -504,8 +508,16 @@ namespace KerbalVR
 			}
 		}
 
-		static Color32 ToColour(Vector3 light, float strength)
+		static Color32 ToColour(Vector3 light, float strength, bool blends)
 		{
+			if (blends)
+			{
+				// brightness in the alpha, hue in the colour (see m_blends)
+				float r = Mathf.Clamp01(light.x * strength), g = Mathf.Clamp01(light.y * strength), b = Mathf.Clamp01(light.z * strength);
+				float brightest = Mathf.Max(r, Mathf.Max(g, b));
+				if (brightest < 1.0f / 255.0f) return default(Color32);
+				return new Color32((byte)(r / brightest * 255.0f), (byte)(g / brightest * 255.0f), (byte)(b / brightest * 255.0f), (byte)(brightest * 255.0f));
+			}
 			return new Color32(
 				(byte)Mathf.Clamp(light.x * strength * 255.0f, 0.0f, 255.0f),
 				(byte)Mathf.Clamp(light.y * strength * 255.0f, 0.0f, 255.0f),
