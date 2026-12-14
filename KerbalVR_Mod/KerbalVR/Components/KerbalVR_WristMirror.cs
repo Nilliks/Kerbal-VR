@@ -1,5 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+using KSP.UI;
+using KSP.UI.Screens;
 using System.Runtime.InteropServices;
 using TMPro;
 using UnityEngine;
@@ -22,7 +26,7 @@ namespace KerbalVR
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristInCockpit = true;   // the wrist computer also shows inside the ship
-		public static float vrMirrorPixels = 1400;    // how many of the monitor's pixels fit across the box (fewer = bigger picture)
+		public static float vrMirrorPixels = 1000;    // how many of the monitor's pixels fit across the box (fewer = bigger picture)
 		public const float MinMirrorPixels = 500, MaxMirrorPixels = 4000;
 		public static int vrMirrorFlip = -1;          // -1 = work it out, 0 = as copied, 1 = upside down
 
@@ -38,9 +42,14 @@ namespace KerbalVR
 		Transform m_mirrorQuad, m_mirrorDot;
 		Camera m_clearCamera;
 		bool m_savedDeviceView;
-		Vector2 m_mirrorCentre = new Vector2(0.5f, 0.5f); // middle of the shown part, 0..1 across and up the monitor
+		Vector2 m_mirrorCentre = new Vector2(1.0f, 1.0f);   // middle of the shown part, 0..1 across and up the monitor
 		Vector2 m_mirrorOrigin, m_mirrorSize;             // the shown part, 0..1, from the bottom left
 		bool m_mouseDown;
+		float m_mouseDownAt;
+		bool m_pressPending, m_wasPressing;
+		Vector2 m_mouseDownSpot;
+		const float ClickStill = 0.25f; // the pointer holds still this long after a press, so a click is a click and not a drag
+		const float ClickHold = 0.12f;  // and the button stays down at least this long, so every kind of window notices it
 		Coroutine m_mirrorCopy;
 		bool m_mirrorLogged;
 
@@ -186,14 +195,39 @@ namespace KerbalVR
 				Vector2 spot = new Vector2(
 					(m_mirrorOrigin.x + (local.x + 0.5f) * across) * Screen.width,
 					(m_mirrorOrigin.y + (local.y + 0.5f) * up) * Screen.height);
-				MoveMouse(spot);
+				// A press: the pointer is sent to the spot and held there, the button goes down once it has arrived
+				// (a frame later), and it stays still for a moment so a click is a click and not a drag.
+				if (pressing && !m_wasPressing && !m_mouseDown)
+				{
+					m_pressPending = true;
+					m_mouseDownAt = Time.unscaledTime;
+					m_mouseDownSpot = spot;
+				}
+				float held = Time.unscaledTime - m_mouseDownAt;
+				if (m_pressPending)
+				{
+					MoveMouse(m_mouseDownSpot);
+					if (Vector2.Distance(Input.mousePosition, m_mouseDownSpot) < 2.5f || held > 0.3f)
+					{
+						m_pressPending = false;
+						m_mouseDown = true;
+						m_mouseDownAt = Time.unscaledTime;
+						MouseButton(true);
+						HapticUtils.Light(SteamVR_Input_Sources.RightHand);
+					}
+				}
+				else if (!m_mouseDown || held > ClickStill) MoveMouse(spot); // pointing, or a drag
+				else MoveMouse(m_mouseDownSpot + new Vector2(held > ClickHold * 0.5f ? 1 : 0, 0)); // one pixel of movement while down
 			}
+			else m_pressPending = false;
+			m_wasPressing = pressing;
 
-			if (pressing != m_mouseDown)
+			if (m_mouseDown && !pressing && Time.unscaledTime - m_mouseDownAt >= ClickHold)
 			{
-				m_mouseDown = pressing;
-				MouseButton(pressing);
-				if (pressing) HapticUtils.Light(SteamVR_Input_Sources.RightHand);
+				m_mouseDown = false;
+				MouseButton(false);
+				Utils.Log("Wrist flat screen click at " + m_mouseDownSpot.x.ToString("F0") + "," + m_mouseDownSpot.y.ToString("F0")
+					+ " of " + Screen.width + "x" + Screen.height + ", held " + (Time.unscaledTime - m_mouseDownAt).ToString("F2") + " s");
 			}
 		}
 
@@ -343,5 +377,120 @@ namespace KerbalVR
 				});
 			}
 		}
+
+		#region The APPS page
+
+		readonly List<ApplicationLauncherButton> m_apps = new List<ApplicationLauncherButton>();
+		static readonly Dictionary<Texture, Material> s_iconMaterials = new Dictionary<Texture, Material>();
+
+		// The toolbar's buttons that show in this scene: the ones mods added first, then the game's own.
+		List<ApplicationLauncherButton> Apps()
+		{
+			m_apps.Clear();
+			ApplicationLauncher launcher = ApplicationLauncher.Instance;
+			if (launcher == null) return m_apps;
+			AddApps(launcher.appListMod);
+			AddApps(launcher.appList);
+			return m_apps;
+		}
+
+		void AddApps(List<ApplicationLauncherButton> list)
+		{
+			if (list == null) return;
+			foreach (ApplicationLauncherButton button in list)
+			{
+				if (button != null && button.gameObject.activeInHierarchy && !m_apps.Contains(button)) m_apps.Add(button);
+			}
+		}
+
+		static bool AppOn(ApplicationLauncherButton button)
+		{
+			return button.toggleButton != null && button.toggleButton.CurrentState == UIRadioButton.State.True;
+		}
+
+		static Texture AppIcon(ApplicationLauncherButton button)
+		{
+			return button.sprite != null ? button.sprite.texture : null;
+		}
+
+		void AppendApps(StringBuilder s)
+		{
+			foreach (ApplicationLauncherButton button in Apps())
+			{
+				Texture icon = AppIcon(button);
+				s.Append(button.GetInstanceID()).Append(AppOn(button) ? '+' : '-').Append(icon != null ? icon.GetInstanceID() : 0).Append(';');
+			}
+		}
+
+		// Every toolbar button with its icon.  Pressing one is the same as clicking it on the toolbar; what it opens
+		// is a flat window, so the flat screen comes on to show it.
+		void BuildAppsPage()
+		{
+			List<ApplicationLauncherButton> apps = Apps();
+			if (apps.Count == 0)
+			{
+				Label(m_content, 22, 280, 980, 40, "No toolbar buttons here", DIM, TextAlignmentOptions.Center, 4);
+				return;
+			}
+
+			const int columns = 8, rows = 3, slots = columns * rows;
+			const float left = 22, top = 82, gap = 10, cellH = 150;
+			float cellW = (980 - gap * (columns - 1)) / columns;
+			bool paged = apps.Count > slots;
+			int perPage = paged ? slots - 1 : slots;
+			if (m_listOffset >= apps.Count) m_listOffset = 0;
+
+			for (int i = 0; i < perPage && m_listOffset + i < apps.Count; i++)
+			{
+				ApplicationLauncherButton app = apps[m_listOffset + i];
+				float x = left + (i % columns) * (cellW + gap), y = top + (i / columns) * (cellH + gap);
+				bool on = AppOn(app);
+				Frame(m_content, x, y, cellW, cellH, on ? ACTIVE : PANEL, on ? CYAN : LINE, on ? 4 : 2, 2);
+
+				Texture icon = AppIcon(app);
+				const float iconSize = 92;
+				if (icon != null && s_flatShader != null)
+				{
+					if (!s_iconMaterials.TryGetValue(icon, out Material material) || material == null)
+					{
+						material = new Material(s_flatShader);
+						material.mainTexture = icon;
+						material.renderQueue = 2404;
+						s_iconMaterials[icon] = material;
+					}
+					GameObject picture = Quad(m_content, x + (cellW - iconSize) * 0.5f, y + 10, iconSize, iconSize, TXT, 4);
+					picture.GetComponent<MeshRenderer>().sharedMaterial = material;
+				}
+				string name = icon != null && !string.IsNullOrEmpty(icon.name) ? icon.name : "app";
+				if (name.Length > 14) name = name.Substring(0, 14);
+				Label(m_content, x + 6, y + cellH - 40, cellW - 12, 26, name, on ? TXT : DIM, TextAlignmentOptions.Center, 4);
+
+				m_buttons.Add(new TouchButton
+				{
+					area = new Rect(x, y, cellW, cellH),
+					onPress = () =>
+					{
+						if (app == null) return;
+						bool wasOn = AppOn(app);
+						if (wasOn) app.SetFalse(true); else app.SetTrue(true);
+						if (!wasOn) m_mirrorWanted = true;
+						Utils.Log("Wrist computer toolbar button " + (wasOn ? "off: " : "on: ") + (AppIcon(app) != null ? AppIcon(app).name : "?"));
+					},
+				});
+			}
+
+			if (paged)
+			{
+				int last = slots - 1, count = apps.Count;
+				float x = left + (last % columns) * (cellW + gap), y = top + (last / columns) * (cellH + gap);
+				Button(x, y, cellW, cellH, "MORE", "", DIM, false, true, () =>
+				{
+					m_listOffset += perPage;
+					if (m_listOffset >= count) m_listOffset = 0;
+				});
+			}
+		}
+
+		#endregion
 	}
 }

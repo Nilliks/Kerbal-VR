@@ -96,8 +96,8 @@ namespace KerbalVR
 		static readonly Color32 ACTIVE = new Color32(34, 76, 108, 255);
 		static readonly Color32 DARK = new Color32(8, 14, 26, 255);
 
-		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS", "SCREEN" };
-		const int ScreenPage = 4;
+		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS", "SCREEN", "APPS" };
+		const int ScreenPage = 4, AppsPage = 5;
 
 		#endregion
 
@@ -897,6 +897,7 @@ namespace KerbalVR
 			var s = new StringBuilder();
 			s.Append(m_page).Append('|').Append(m_confirmHelmet).Append('|').Append(m_listOffset).Append('|');
 			s.Append(m_mirrorWanted).Append('|').Append(m_eva != null).Append('|');
+			if (m_page == AppsPage) AppendApps(s);
 			Vessel active = FlightGlobals.ActiveVessel;
 			if (m_eva == null) return s.Append(active != null ? active.vesselName : "").ToString();
 			s.Append(m_eva.vessel != null ? m_eva.vessel.vesselName : "").Append('|');
@@ -935,7 +936,7 @@ namespace KerbalVR
 			for (int i = m_content.childCount - 1; i >= 0; i--) Destroy(m_content.GetChild(i).gameObject);
 			m_buttons.Clear();
 			m_updaters.Clear();
-			if (m_eva == null) m_page = ScreenPage;
+			if (m_eva == null && m_page != AppsPage) m_page = ScreenPage;
 
 			BuildHeader();
 			if (m_confirmHelmet && m_eva != null)
@@ -951,6 +952,7 @@ namespace KerbalVR
 					case 2: BuildListPage(m_scienceEvents, "No science to do right now", 22, 980, 2); break;
 					case 3: BuildModsPage(); break;
 					case ScreenPage: BuildScreenPage(); break;
+					case AppsPage: BuildAppsPage(); break;
 				}
 				BuildTabs();
 			}
@@ -991,17 +993,18 @@ namespace KerbalVR
 		{
 			Quad(m_content, 0, 564, ScreenW, 2, LINE, 1);
 			Quad(m_content, 0, 566, ScreenW, 74, PANEL, 1);
-			float width = ScreenW / TabNames.Length;
-			for (int i = 0; i < TabNames.Length; i++)
+			// the suit pages are for outside; inside the ship only the two that work there are drawn
+			int first = m_eva != null ? 0 : ScreenPage;
+			float width = ScreenW / (TabNames.Length - first);
+			for (int page0 = first; page0 < TabNames.Length; page0++)
 			{
-				int page = i;
-				if (i == m_page)
+				int page = page0, i = page0 - first;
+				if (page == m_page)
 				{
 					Quad(m_content, i * width, 566, width, 74, ACTIVE, 2);
 					Quad(m_content, i * width, 566, width, 6, ORANGE, 3);
 				}
-				Label(m_content, i * width + 10, 586, width - 20, 34, TabNames[i], i == m_page ? TXT : DIM, TextAlignmentOptions.Center, 4);
-				if (m_eva == null && i != ScreenPage) continue; // the suit pages are for outside
+				Label(m_content, i * width + 10, 586, width - 20, 34, TabNames[page], page == m_page ? TXT : DIM, TextAlignmentOptions.Center, 4);
 				m_buttons.Add(new TouchButton
 				{
 					area = new Rect(i * width, 560, width, 80),
