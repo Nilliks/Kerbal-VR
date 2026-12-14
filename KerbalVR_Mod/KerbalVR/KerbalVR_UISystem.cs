@@ -371,6 +371,45 @@ namespace KerbalVR
 	{
 		static internal VRBaseInputModule ActiveInstance;
 
+		// The real mouse on the monitor.  Unity runs one input module at a time, and while the hand laser's module
+		// runs, the game's own mouse module does not, so nothing on the monitor's flight screen reacts to the mouse
+		// (the view and EVA buttons on the crew portraits never appear).  While the mouse is being moved or pressed,
+		// and for a short while after, the laser module steps aside and the game's own module takes over.
+		public static bool vrMouseTakesOver = true;
+		const float MouseHoldSeconds = 2.0f;
+		// While the mouse rests on something on the monitor's screen (reading a button before clicking it) it stays in
+		// charge for longer.  The change of module happens in the frame of a press, and Unity does not process that
+		// frame, so a click after the laser had taken over again would be lost and the buttons would already be hidden.
+		// Not without limit: a mouse left lying on a panel must not keep the laser switched off for good.
+		const float MouseOverUiHoldSeconds = 20.0f;
+		static Vector3 s_lastMousePosition;
+		static float s_lastMouseUse = -100.0f;
+		static int s_mouseFrame = -1;
+
+		internal static bool RealMouseInUse
+		{
+			get
+			{
+				if (!vrMouseTakesOver) return false;
+				if (s_mouseFrame != Time.frameCount)
+				{
+					s_mouseFrame = Time.frameCount;
+					Vector3 position = Input.mousePosition;
+					bool moved = (position - s_lastMousePosition).sqrMagnitude > 4.0f; // more than two pixels: not sensor jitter
+					s_lastMousePosition = position;
+					if (moved || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2))
+					{
+						s_lastMouseUse = Time.unscaledTime;
+					}
+				}
+				float idle = Time.unscaledTime - s_lastMouseUse;
+				if (idle < MouseHoldSeconds) return true;
+				// ActiveInstance is null while the game's own mouse module runs, so this asks about the real mouse
+				return idle < MouseOverUiHoldSeconds && ActiveInstance == null &&
+					EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+			}
+		}
+
 		protected PointerEventData pointerData;
 		protected Collider m_lastHitCollider = null;
 		IVRMouseTarget m_mouseTarget;
@@ -912,7 +951,7 @@ namespace KerbalVR
 
 		public override bool ShouldActivateModule()
 		{
-			return Core.IsVrRunning && m_hand.UIHand.enabled && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
+			return Core.IsVrRunning && m_hand.UIHand.enabled && !RealMouseInUse && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
 		}
 
 		protected override void CastRay(out Collider hitCollider, ref PointerEventData pointerData)

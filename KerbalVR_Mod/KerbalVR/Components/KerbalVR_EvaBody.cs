@@ -42,13 +42,10 @@ namespace KerbalVR
 		public const float MinHelmetForward = -0.05f, MaxHelmetForward = 0.20f;
 		public static float vrHelmetUp = 0.0f;
 		public const float MinHelmetUp = -0.15f, MaxHelmetUp = 0.15f;
-		// How much the glass in front of your face shows, 0 (no glass drawn) to 0.5.  The kerbal's own visor is a solid
-		// mirror from outside, so the headset helmet draws it as lightly tinted clear glass instead.
-		public static float vrHelmetGlass = 0.08f;
-		public const float MaxHelmetGlass = 0.5f;
-		readonly List<Renderer> m_glassRenderers = new List<Renderer>();
-		Material m_glassMaterial;
-		float m_builtGlass = float.NaN;
+		// How strongly the glass in front of your face shows its reflections, glints and smudges (0: no glass drawn).
+		// The kerbal's own visor is a solid mirror from outside, so the headset helmet draws its own: see HelmetGlass.
+		public static float vrHelmetGlassShine = 0.5f;
+		public const float MaxHelmetGlassShine = 1.5f;
 		public static float vrHelmetTilt = 0.0f; // degrees; above 0 tips the top of the helmet forward
 		public const float MinHelmetTilt = -45.0f, MaxHelmetTilt = 45.0f;
 		float m_builtForward = float.NaN;
@@ -75,8 +72,8 @@ namespace KerbalVR
 			vrHelmetForward = Mathf.Clamp(vrHelmetForward, MinHelmetForward, MaxHelmetForward);
 			node.TryGetValue(nameof(vrHelmetUp), ref vrHelmetUp);
 			vrHelmetUp = Mathf.Clamp(vrHelmetUp, MinHelmetUp, MaxHelmetUp);
-			node.TryGetValue(nameof(vrHelmetGlass), ref vrHelmetGlass);
-			vrHelmetGlass = Mathf.Clamp(vrHelmetGlass, 0.0f, MaxHelmetGlass);
+			node.TryGetValue(nameof(vrHelmetGlassShine), ref vrHelmetGlassShine);
+			vrHelmetGlassShine = Mathf.Clamp(vrHelmetGlassShine, 0.0f, MaxHelmetGlassShine);
 			node.TryGetValue(nameof(vrHelmetTilt), ref vrHelmetTilt);
 			vrHelmetTilt = Mathf.Clamp(vrHelmetTilt, MinHelmetTilt, MaxHelmetTilt);
 			node.TryGetValue(nameof(vrEvaKeepUpright), ref vrEvaKeepUpright);
@@ -87,6 +84,7 @@ namespace KerbalVR
 			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
+			node.TryGetValue(nameof(VRBaseInputModule.vrMouseTakesOver), ref VRBaseInputModule.vrMouseTakesOver);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
@@ -481,8 +479,6 @@ namespace KerbalVR
 				if (m_helmet == null) return;
 			}
 
-			UpdateGlass();
-
 			Camera camera = PickCamera();
 			if (camera == null) return;
 
@@ -561,34 +557,13 @@ namespace KerbalVR
 			return FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
 		}
 
-		static readonly string[] GlassShaders = { "KSP/Alpha/Unlit Transparent", "Legacy Shaders/Transparent/Diffuse", "Unlit/Transparent", "Sprites/Default" };
-
-		Material GlassMaterial()
+		// the coordinate axis (plus or minus x, y or z) closest to a direction
+		static Vector3 NearestAxis(Vector3 direction)
 		{
-			if (m_glassMaterial != null) return m_glassMaterial;
-			foreach (string name in GlassShaders)
-			{
-				Shader shader = Shader.Find(name);
-				if (shader == null) continue;
-				m_glassMaterial = new Material(shader);
-				m_glassMaterial.mainTexture = Texture2D.whiteTexture;
-				m_glassMaterial.renderQueue = 3100; // after the other see-through things in the scene
-				Utils.Log($"Headset helmet: glass uses shader '{name}'");
-				return m_glassMaterial;
-			}
-			Utils.LogWarning("Headset helmet: no see-through shader found, the glass is left out");
-			return null;
-		}
-
-		void UpdateGlass()
-		{
-			if (m_builtGlass == vrHelmetGlass) return;
-			m_builtGlass = vrHelmetGlass;
-			if (m_glassMaterial != null) m_glassMaterial.color = new Color(0.75f, 0.88f, 1.0f, vrHelmetGlass);
-			foreach (Renderer glass in m_glassRenderers)
-			{
-				if (glass != null) glass.enabled = vrHelmetGlass > 0.001f;
-			}
+			float x = Mathf.Abs(direction.x), y = Mathf.Abs(direction.y), z = Mathf.Abs(direction.z);
+			if (x >= y && x >= z) return new Vector3(Mathf.Sign(direction.x), 0.0f, 0.0f);
+			if (y >= z) return new Vector3(0.0f, Mathf.Sign(direction.y), 0.0f);
+			return new Vector3(0.0f, 0.0f, Mathf.Sign(direction.z));
 		}
 
 		void BuildHelmetCopy()
@@ -601,13 +576,12 @@ namespace KerbalVR
 				return;
 			}
 
-			m_glassRenderers.Clear();
 			var root = new GameObject("KerbalVR headset helmet");
 			root.transform.position = source.position;
 			root.transform.rotation = source.rotation;
 
-			bool haveBounds = false;
-			Bounds bounds = new Bounds();
+			var copies = new List<Renderer>();
+			var visorCopies = new List<Renderer>();
 			int copied = 0;
 			var names = new System.Text.StringBuilder();
 
@@ -630,7 +604,8 @@ namespace KerbalVR
 				if (mesh == null) continue; // particles, lines and so on are not part of the helmet shell
 				// the wearer looks at the helmet from the inside, where an ordinary mesh has no surface
 				bool isVisor = renderer.name.IndexOf("visor", StringComparison.OrdinalIgnoreCase) >= 0;
-				mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
+				Mesh visorMesh = isVisor ? mesh : null; // the glass is drawn from the plain mesh, seen from either side
+				if (!isVisor) mesh = WithInsideFaces(mesh, renderer is SkinnedMeshRenderer);
 
 				var piece = new GameObject(renderer.name);
 				// the same layer and camera as the hands, so a hand in front of the helmet is drawn in front of it
@@ -641,31 +616,28 @@ namespace KerbalVR
 				piece.transform.localScale = renderer is SkinnedMeshRenderer ? Vector3.one : renderer.transform.lossyScale;
 				piece.transform.SetParent(root.transform, true);
 
-				piece.AddComponent<MeshFilter>().sharedMesh = mesh;
+				MeshFilter copyFilter = piece.AddComponent<MeshFilter>();
+				copyFilter.sharedMesh = mesh;
 				MeshRenderer copy = piece.AddComponent<MeshRenderer>();
 				copy.sharedMaterials = renderer.sharedMaterials;
 				if (isVisor)
 				{
-					// from inside, the visor lies across the whole view: clear glass with a light tint in place of its mirror
-					Material glass = GlassMaterial();
-					if (glass != null)
+					// from inside, the visor lies across the whole view: clear glass that only shows by what it reflects,
+					// in place of the kerbal's mirror
+					if (!piece.AddComponent<HelmetGlass>().Setup(visorMesh, copyFilter, copy))
 					{
-						var materials = new Material[renderer.sharedMaterials.Length];
-						for (int i = 0; i < materials.Length; i++) materials[i] = glass;
-						copy.sharedMaterials = materials;
-						copy.receiveShadows = false;
-						m_glassRenderers.Add(copy);
+						copy.enabled = false; // better no glass than a mirror over the eyes
 					}
-					else
+					else if (renderer is SkinnedMeshRenderer)
 					{
-						copy.enabled = false; // no see-through shader found: better no glass than a mirror over the eyes
+						Destroy(visorMesh); // the baked copy was only needed to build the glass from
 					}
 				}
 				copy.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 				if (!isVisor) copy.receiveShadows = renderer.receiveShadows;
 
-				// measured on the copy: a skinned renderer's own bounds are only a loose box around its bones
-				if (haveBounds) bounds.Encapsulate(copy.bounds); else { bounds = copy.bounds; haveBounds = true; }
+				copies.Add(copy);
+				if (isVisor) visorCopies.Add(copy);
 				copied++;
 				m_helmetLayer = piece.layer;
 				names.Append(renderer.name).Append(renderer is SkinnedMeshRenderer ? " (skinned), " : ", ");
@@ -679,11 +651,50 @@ namespace KerbalVR
 				return;
 			}
 
-			m_helmetCentre = root.transform.InverseTransformPoint(bounds.center);
-			// the helmet faces the way the kerbal faces; on the headset that becomes straight ahead
-			m_helmetRotation = Quaternion.Inverse(m_eva.transform.rotation) * source.rotation;
+			// Everything from here is worked out in the helmet's own space (the copy stood at the origin, unturned), so the
+			// result is the same on every load.  It used to be taken from where the kerbal's head happened to be turned
+			// at the moment of copying, and the head moves with the idle animation, so the helmet sat differently each time.
+			Vector3 kerbalUp = Quaternion.Inverse(source.rotation) * m_eva.transform.up;
+			Vector3 kerbalForward = Quaternion.Inverse(source.rotation) * m_eva.transform.forward;
+			// The kerbal's "up" seen from the helmet still moves with the animation (the spine sways, the head nods), which
+			// would tip the helmet a little differently on each load.  The helmet's own axis nearest to it does not move.
+			Vector3 measuredUp = kerbalUp;
+			Vector3 axisUp = NearestAxis(kerbalUp);
+			float upOff = Vector3.Angle(kerbalUp, axisUp);
+			bool upFromAxis = upOff < 30.0f;
+			if (upFromAxis) kerbalUp = axisUp;
+			root.transform.position = Vector3.zero;
+			root.transform.rotation = Quaternion.identity;
+
+			// measured on the copies: a skinned renderer's own bounds are only a loose box around its bones
+			Bounds bounds = copies[0].bounds;
+			foreach (Renderer copy in copies) bounds.Encapsulate(copy.bounds);
+			m_helmetCentre = bounds.center;
+
+			// straight ahead is from the middle of the helmet to the middle of its visor, which is the same on every load;
+			// only without a visor piece does it fall back on the way the kerbal faces
+			Vector3 forward = kerbalForward;
+			string facing = "the kerbal's facing (no visor piece)";
+			if (visorCopies.Count > 0)
+			{
+				Bounds visor = visorCopies[0].bounds;
+				foreach (Renderer copy in visorCopies) visor.Encapsulate(copy.bounds);
+				Vector3 toVisor = visor.center - bounds.center;
+				if (toVisor.magnitude > 0.01f * bounds.size.magnitude)
+				{
+					// the visor's middle sits above or below the helmet's middle by a fixed amount; only the level part counts
+					Vector3 level = Vector3.ProjectOnPlane(toVisor, kerbalUp);
+					forward = level.sqrMagnitude > 1.0e-8f ? level.normalized : toVisor.normalized;
+					facing = "the visor";
+				}
+			}
+			Vector3 up = Vector3.ProjectOnPlane(kerbalUp, forward);
+			if (up.sqrMagnitude < 1.0e-6f) up = Vector3.up;
+			m_helmetRotation = Quaternion.Inverse(Quaternion.LookRotation(forward, up.normalized));
+			Utils.Log($"Headset helmet: straight ahead taken from {facing}; up taken from {(upFromAxis ? "the helmet's own axis" : "the kerbal's stance (changes between loads)")} " +
+				$"{axisUp.ToString("0")}, {upOff:0.0} deg from the kerbal's up {measuredUp.ToString("0.000")}; " +
+				$"in the helmet's space: middle {bounds.center.ToString("0.000")}, size {bounds.size.ToString("0.000")}, straight ahead {forward.ToString("0.000")}");
 			m_builtScale = -1;
-			m_builtGlass = float.NaN;
 			m_helmet = root;
 
 			Utils.Log($"Headset helmet built from {copied} pieces; kerbal helmet size {bounds.size.x:0.00} x {bounds.size.y:0.00} x {bounds.size.z:0.00} m; layer {m_helmetLayer}; pieces: {names}");
