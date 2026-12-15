@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -14,21 +15,37 @@ namespace KerbalVR
 	{
 		static KeyBinding m_vrToggle = new KeyBinding(KeyCode.V);
 		static public Vector3 kerbalEyePosition = new Vector3(0, 0.7f, 0);
+		static public bool hideIvaBody = true;
+
+		internal static FirstPersonKerbalAddon Instance { get; private set; }
 
 		public void Awake()
 		{
 			Utils.Log("Addon Awake");
 			DontDestroyOnLoad(this);
 
+			Instance = this;
+
 			if (XRSettings.enabled)
 			{
-				Core.InitSteamVRInput();
-				SteamVR.Initialize();
-				HardwareUtils.Init();
+				// SteamVR was already up when the game booted, so set everything up right away.
+				Core.PreInitVR();
+				Core.InitVRRuntime();
 
 				// for whatever reason, enabling VR mode during loading makes it super slow (vsync maybe?)
 				XRSettings.enabled = false;
 
+				if (Core.IsVrEnabled)
+				{
+					ApplyPatches();
+				}
+			}
+			else if (Core.IsVrInstalled())
+			{
+				// Unity VR is installed but nothing is running yet.  Set up everything that doesn't need SteamVR;
+				// SteamVR itself is only started the first time the player asks for VR mode.
+				Utils.Log("VR is installed but not started; it will start the first time VR mode is toggled on");
+				Core.PreInitVR();
 				ApplyPatches();
 			}
 			else
@@ -51,6 +68,9 @@ namespace KerbalVR
 			if (settingsNode != null)
 			{
 				settingsNode.config.TryGetValue(nameof(kerbalEyePosition), ref kerbalEyePosition);
+				settingsNode.config.TryGetValue(nameof(Core.requireHeadsetPresent), ref Core.requireHeadsetPresent);
+				settingsNode.config.TryGetValue(nameof(hideIvaBody), ref hideIvaBody);
+				VrQuality.Load(settingsNode.config);
 				settingsNode.config.TryGetEnum<KeyCode>("toggleKey", ref toggleKey, toggleKey);
 			}
 
@@ -62,10 +82,18 @@ namespace KerbalVR
 			var harmony = new Harmony("KerbalVR");
 			harmony.PatchAll(Assembly.GetExecutingAssembly());
 			CameraFOVPatch.PatchAll(harmony);
+			VisualModCompat.PatchAll(harmony);
 		}
 
 		public void LateUpdate()
 		{
+			KerbalVR.Core.UpdateConnection();
+			VrAudio.Update();
+			VrMemoryLog.Update();
+			VrQuality.Update();
+			VrAutoTune.Update();
+			VrScale.UpdateInsideHeight();
+
 			if (m_vrToggle.GetKeyDown() && GameSettings.MODIFIER_KEY.GetKey())
 			{
 				KerbalVR.Core.SetVrRunningDesired(!KerbalVR.Core.IsVrRunning);
@@ -82,10 +110,19 @@ namespace KerbalVR
 
 		}
 
+		public void OnApplicationQuit()
+		{
+			// some of the other mods save their settings on exit; make sure they see their normal values
+			VrQuality.SetVrRunning(false);
+		}
+
 		public void OnDestroy()
 		{
 			GameEvents.onLevelWasLoaded.Remove(OnLevelWasLoaded);
-			PSystemManager.Instance.OnPSystemReady.Remove(OnPSystemReady);
+			if (PSystemManager.Instance != null)
+			{
+				PSystemManager.Instance.OnPSystemReady.Remove(OnPSystemReady);
+			}
 		}
 
 		public void OnLevelWasLoaded(GameScenes gameScene)
@@ -108,6 +145,15 @@ namespace KerbalVR
 				}
 
 				KerbalVR.Core.SetVrRunningDesired(Core.IsVrRunning && Scene.SceneSupportsVR(gameScene));
+
+				VrModSwitches.OnSceneLoaded();
+
+				if (Core.IsVrRunning)
+				{
+					// the game re-applies its own graphics settings on scene changes
+					VrQuality.SetVrRunning(true);
+					VrQuality.ReapplySoon();
+				}
 			}
 		}
 		private void OnPSystemReady()

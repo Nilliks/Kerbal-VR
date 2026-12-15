@@ -38,9 +38,19 @@ namespace KerbalVR
 			OnRelease += OnReleased;
 		}
 
+		// True while this grip started the game's own ladder climbing: the hand then neither moves the kerbal nor lets
+		// go of the ladder when the grip is released (the stick climbs, the jump button lets go).
+		bool m_stockClimb;
+
 		private void OnReleased(Hand hand)
 		{
 			Utils.Log($"VRLadder.OnReleased: {hand.handType} - LadderTransform {LadderTransform.SafeName()}");
+
+			if (m_stockClimb)
+			{
+				m_stockClimb = false;
+				return;
+			}
 
 			if (hand.otherHand.heldObject is VRLadder otherLadder && otherLadder.GrabbedHand == hand.otherHand)
 			{
@@ -95,6 +105,33 @@ namespace KerbalVR
 				var ladderTriggers = AccessTools.FieldRefAccess<KerbalEVA, List<Collider>>(kerbalEVA, "currentLadderTriggers");
 				var evafsm = kerbalEVA.GetComponent<KerbalVR_EVAFSM>();
 
+				// Grip as the "grab ladder" button: start the game's own ladder climbing, as the F key does on a keyboard
+				m_stockClimb = false;
+
+				// Already climbing the game's way: another grip changes nothing.  (Without this the grip would pull the
+				// kerbal off the game's ladder into the hand-over-hand hold, and letting go would drop it.)
+				if (KerbalVR_EvaBody.vrLadderGripStock && Core.IsVrRunning && (kerbalEVA.OnALadder || kerbalEVA.fsm.CurrentState == kerbalEVA.st_ladder_acquire))
+				{
+					m_stockClimb = true;
+					return;
+				}
+				if (KerbalVR_EvaBody.vrLadderGripStock && Core.IsVrRunning && !kerbalEVA.OnALadder && !(evafsm != null && evafsm.HoldingOn) &&
+					kerbalEVA.VesselUnderControl && !EVAConstructionModeController.MovementRestricted)
+				{
+					Collider ladderCollider = LadderTransform.GetComponent<Collider>();
+					if (ladderCollider != null && !ladderTriggers.Contains(ladderCollider)) ladderTriggers.Add(ladderCollider);
+
+					KFSMState before = kerbalEVA.fsm.CurrentState;
+					kerbalEVA.fsm.RunEvent(kerbalEVA.On_ladderGrabStart);
+					if (kerbalEVA.fsm.CurrentState != before || kerbalEVA.OnALadder)
+					{
+						m_stockClimb = true;
+						Utils.Log("VRLadder: grip started the stock ladder climb");
+						return;
+					}
+					// the game would not start its climb from the state the kerbal is in: fall back to holding on by hand
+				}
+
 				ladderTriggers.Clear();
 				ladderTriggers.Add(LadderTransform.GetComponent<Collider>());
 
@@ -122,6 +159,7 @@ namespace KerbalVR
 					GrabbedHand = null;
 					return;
 				}
+				if (m_stockClimb) return;
 
 				Vector3 offset = GrabbedHand.GripPosition - LadderTransform.TransformPoint(m_grabbedPosition);
 				Rigidbody rigidBody;
@@ -129,6 +167,15 @@ namespace KerbalVR
 				if (kerbalEVA != null)
 				{
 					rigidBody = kerbalEVA._rigidbody;
+
+					// Only move the kerbal when it is really hanging from the hand.  In any other state (ragdoll, getting
+					// up, a seat...) the game is still moving it, with gravity and collisions on, and the two fight.
+					var evafsm = kerbalEVA.GetComponent<KerbalVR_EVAFSM>();
+					if (evafsm != null && !evafsm.HoldingOn)
+					{
+						kerbalEVA.fsm.RunEvent(evafsm.m_vrGrabLadderEvent);
+						if (!evafsm.HoldingOn) return;
+					}
 
 					var ladderRigidBody = LadderTransform.GetComponent<Collider>()?.attachedRigidbody;
 
@@ -138,7 +185,11 @@ namespace KerbalVR
 
 					rigidBody.velocity = -offset / Time.fixedDeltaTime + Vtgt;
 
-					// todo: orientation?
+					// The hand hangs off the kerbal, so any spin the kerbal still has (from the ladder it just left, a
+					// bump, or the jetpack) moves the hand, and the line above then swings the whole kerbal around the
+					// handhold to compensate: it ends up whirling around its own hand.  Nothing else stops that spin in
+					// this state, so while holding on the kerbal turns exactly as the thing it holds does.
+					rigidBody.angularVelocity = ladderRigidBody ? ladderRigidBody.angularVelocity : Vector3.zero;
 				}
 				else
 				{

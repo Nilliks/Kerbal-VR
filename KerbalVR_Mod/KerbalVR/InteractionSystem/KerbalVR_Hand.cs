@@ -324,6 +324,39 @@ namespace KerbalVR
 			Utils.LogWarning("Hand being destroyed");
 		}
 
+		/// <summary>
+		/// Swaps the hand models for different profiles while the game is running.
+		/// </summary>
+		public void ChangeProfiles(HandProfileManager.Profile ivaProfile, HandProfileManager.Profile evaProfile)
+		{
+			if (!Core.IsVrEnabled || handObject == null || IVAObject == null || EVAObject == null) return;
+
+			Detach(true);
+
+			// these are parented under the current model; move them out before the old models are destroyed
+			fingertipCollider.transform.SetParent(handObject.transform, false);
+			thumbTransform.SetParent(handObject.transform, false);
+			palmCollider.transform.SetParent(handObject.transform, false);
+
+			GameObject oldIVAObject = IVAObject;
+			GameObject oldEVAObject = EVAObject;
+
+			IVAProfile = ivaProfile;
+			SetupModel(IVAProfile, ref IVAObject);
+			IVAObject.AddComponent<KerbalSkeletonHelper>().Initialize(IVAProfile, handSkeleton.skeletonRoot, IVAObject.transform.Find(IVAProfile.skeletonRootTransformPath));
+
+			EVAProfile = evaProfile;
+			SetupModel(EVAProfile, ref EVAObject);
+			EVAObject.AddComponent<KerbalSkeletonHelper>().Initialize(EVAProfile, handSkeleton.skeletonRoot, EVAObject.transform.Find(EVAProfile.skeletonRootTransformPath));
+
+			oldIVAObject.SetActive(false);
+			oldEVAObject.SetActive(false);
+			Destroy(oldIVAObject);
+			Destroy(oldEVAObject);
+
+			SwitchProfile();
+		}
+
 		private void SetupModel(HandProfileManager.Profile profile, ref GameObject profileObject)
 		{
 			string prefabName = isRightHand ? profile.PrefabNameRight : profile.PrefabNameLeft;
@@ -333,7 +366,14 @@ namespace KerbalVR
 				throw new MissingReferenceException($"Could not load prefab: {prefabName}");
 			}
 			profileObject = Instantiate(prefab, Vector3.zero, Quaternion.identity, handObject.transform);
-			profileObject.transform.localScale = Vector3.one * profile.scale;
+			profileObject.transform.localScale = Vector3.one * profile.scale * VrScale.vrHandScale;
+		}
+
+		/// <summary>Applies the hand size setting to the current hand models.</summary>
+		public void ApplyHandScale()
+		{
+			if (IVAObject != null && IVAProfile != null) IVAObject.transform.localScale = Vector3.one * IVAProfile.scale * VrScale.vrHandScale;
+			if (EVAObject != null && EVAProfile != null) EVAObject.transform.localScale = Vector3.one * EVAProfile.scale * VrScale.vrHandScale;
 		}
 
 		public void Attach(Transform parent)

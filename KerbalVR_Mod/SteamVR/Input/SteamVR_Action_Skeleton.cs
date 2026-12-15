@@ -1159,7 +1159,12 @@ namespace Valve.VR
         {
             EVRSkeletalTrackingLevel skeletalTrackingLevel = EVRSkeletalTrackingLevel.VRSkeletalTracking_Estimated;
 
-            EVRInputError error = OpenVR.Input.GetSkeletalTrackingLevel(handle, ref skeletalTrackingLevel);
+            // KerbalVR: after SteamVR has been closed while the game keeps running there is nothing to ask
+            CVRInput input = OpenVR.Input;
+            if (input == null)
+                return skeletalTrackingLevel;
+
+            EVRInputError error = input.GetSkeletalTrackingLevel(handle, ref skeletalTrackingLevel);
             if (error != EVRInputError.None)
                 Debug.LogError("<b>[SteamVR]</b> GetSkeletalTrackingLevel error (" + fullPath + "): " + error.ToString() + " handle: " + handle.ToString());
 

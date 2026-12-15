@@ -247,8 +247,18 @@ namespace Valve.VR
             }
         }
 
+        /// <summary>
+        /// KerbalVR: when set, this is called instead of closing the game when SteamVR says it is quitting.
+        /// </summary>
+        public static System.Action<VREvent_t> quitHandler;
+
         protected void OnQuit(VREvent_t vrEvent)
         {
+            if (quitHandler != null)
+            {
+                quitHandler(vrEvent);
+                return;
+            }
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

@@ -44,6 +44,15 @@ namespace KerbalVR
 		{
 			bool isPinching = IsPinching();
 
+			// Outside, at a hatch, the trigger by itself boards (a pinch needs the thumb button as well).  Not while a
+			// part menu is open or something is under the fingers, and not while flying the jetpack, where the
+			// triggers are up and down: there the sprint button (left stick click) boards.
+			if (pinchIndex.stateDown && KerbalVR_EvaBody.vrBoardWithTrigger && hoveredInteractable == null && heldInteractable == null &&
+				!Scene.IsInIVA() && !PartMenuOpen() && !FlyingJetpack())
+			{
+				FirstPersonKerbalFlight.TryBoardAtHatch("trigger");
+			}
+
 			if (isPinching && !wasPinching)
 			{
 				if (hoveredInteractable != null)
@@ -56,6 +65,7 @@ namespace KerbalVR
 				{
 					hand.SummonDialingWand();
 				}
+
 			}
 			else if (!isPinching && wasPinching)
 			{
@@ -76,6 +86,18 @@ namespace KerbalVR
 			}
 
 			wasPinching = isPinching;
+		}
+
+		static bool FlyingJetpack()
+		{
+			KerbalEVA kerbalEVA = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.evaController : null;
+			return kerbalEVA != null && kerbalEVA.JetpackDeployed && !kerbalEVA.OnALadder && !kerbalEVA.vessel.LandedOrSplashed;
+		}
+
+		static bool PartMenuOpen()
+		{
+			var controller = UIPartActionController.Instance;
+			return controller != null && controller.windows != null && controller.windows.Count > 0;
 		}
 
 		public bool IsPinching()

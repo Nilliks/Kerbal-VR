@@ -163,6 +163,7 @@ namespace KerbalVR
 				SetArmBoneScale(m_lastKerbal.transform, Vector3.one);
 				m_lastKerbal.headTransform.gameObject.SetActive(true);
 				m_lastKerbal = null;
+				UpdateBodyVisibility();
 			}
 		}
 
@@ -216,6 +217,7 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(FlightCamera.fetch.transform, false);
 			KerbalVR.InteractionSystem.Instance.transform.localPosition = Vector3.zero;
 			KerbalVR.InteractionSystem.Instance.transform.localRotation = Quaternion.identity;
+			VrScale.Apply();
 		}
 
 		internal void FixInternalCamera()
@@ -236,9 +238,42 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(InternalCamera.Instance.transform.parent, false);
 			KerbalVR.InteractionSystem.Instance.transform.localPosition = Vector3.zero;
 			KerbalVR.InteractionSystem.Instance.transform.localRotation = Quaternion.identity;
+			VrScale.Apply();
 		}
 
 		static readonly string[] ArmBones = { "bn_l_arm01", "bn_r_arm01" };
+
+		readonly List<Renderer> m_hiddenBodyRenderers = new List<Renderer>();
+
+		/// <summary>
+		/// Hides or shows the body of the kerbal you are looking out of, according to the hideIvaBody setting.
+		/// </summary>
+		internal void UpdateBodyVisibility()
+		{
+			// put back anything we hid before
+			foreach (Renderer renderer in m_hiddenBodyRenderers)
+			{
+				if (renderer != null) renderer.enabled = true;
+			}
+			m_hiddenBodyRenderers.Clear();
+
+			if (FirstPersonKerbalAddon.hideIvaBody && m_lastKerbal != null)
+			{
+				// the VR hands hang off the kerbal's eye transform in the cockpit, so they are children of the kerbal too:
+				// they are not part of the body and must stay visible
+				Transform hands = KerbalVR.InteractionSystem.Instance != null ? KerbalVR.InteractionSystem.Instance.transform : null;
+				foreach (Renderer renderer in m_lastKerbal.GetComponentsInChildren<Renderer>())
+				{
+					if (hands != null && renderer.transform.IsChildOf(hands)) continue;
+					if (renderer.GetComponentInParent<KerbalVR.Hand>() != null) continue;
+					if (renderer.enabled)
+					{
+						renderer.enabled = false;
+						m_hiddenBodyRenderers.Add(renderer);
+					}
+				}
+			}
+		}
 
 		void SetArmBoneScale(Transform kerbalTransform, Vector3 scale)
 		{
@@ -307,6 +342,8 @@ namespace KerbalVR
 
 				SetArmBoneScale(m_lastKerbal.transform, Vector3.zero);
 				m_lastKerbal.headTransform.gameObject.SetActive(false);
+				UpdateBodyVisibility();
+				VrScale.Apply();
 			}
 		}
 
@@ -321,6 +358,7 @@ namespace KerbalVR
 			KerbalVR.InteractionSystem.Instance.transform.SetParent(FlightCamera.fetch.transform, false);
 
 			Utils.GetOrAddComponent<KerbalVR_ArmScaler>(kerbalEVA.gameObject);
+			Utils.GetOrAddComponent<KerbalVR_EvaBody>(kerbalEVA.gameObject).enabled = true;
 
 			if (!kerbalEVA.IsSeated())
 			{
@@ -329,6 +367,17 @@ namespace KerbalVR
 				FirstPerson.FirstPersonEVA.instance.fpStateFloating.evt_OnEnterFirstPerson(kerbalEVA);
 
 				kerbalEVA.On_jump_start.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && (m_jumpAction.state || GameSettings.EVA_Jump.GetKeyDown()) && !kerbalEVA.PartPlacementMode && !EVAConstructionModeController.MovementRestricted;
+
+				// The game's own ladder climbing is started with the F key, which a headset doesn't have: the sprint
+				// button does it too while a ladder is in reach.  Everything but the key is what the game checks.
+				// (Not offered while a hand holds a ladder the VR way: that is a state of its own without this event.)
+				if (s_ladderGrabWrapped.Add(kerbalEVA.GetInstanceID()))
+				{
+					KFSMEventCondition stockLadderGrab = kerbalEVA.On_ladderGrabStart.OnCheckCondition;
+					kerbalEVA.On_ladderGrabStart.OnCheckCondition = (KFSMState currentState) =>
+						(stockLadderGrab != null && stockLadderGrab(currentState)) ||
+						(KerbalVR_EvaBody.vrStockLadderGrab && Core.IsVrRunning && LadderInReach(kerbalEVA) && m_sprintAction != null && m_sprintAction.stateDown);
+				}
 
 				kerbalEVA.On_startRun.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && (m_isSprinting || GameSettings.EVA_Run.GetKeyDown());
 				kerbalEVA.On_endRun.OnCheckCondition = (KFSMState currentState) => kerbalEVA.VesselUnderControl && !m_isSprinting && !GameSettings.EVA_Run.GetKeyDown();
@@ -367,6 +416,14 @@ namespace KerbalVR
 			return m_sprintAction.state;
 		}
 
+		static readonly HashSet<int> s_ladderGrabWrapped = new HashSet<int>();
+
+		static bool LadderInReach(KerbalEVA kerbalEVA)
+		{
+			return kerbalEVA.currentLadderTriggers != null && kerbalEVA.currentLadderTriggers.Count > 0 &&
+				kerbalEVA.VesselUnderControl && !EVAConstructionModeController.MovementRestricted;
+		}
+
 		public void HandleMovementInput_Prefix(KerbalEVA kerbalEVA)
 		{
 			if (!kerbalEVA.VesselUnderControl || !Core.IsVrRunning)
@@ -379,9 +436,16 @@ namespace KerbalVR
 
 			Vector3 movementThrottle = GetKerbalMovementThrottle();
 
-			// TODO: deadzone/exponent? builtin response seems OK
+			// The game treats any stick movement at all as full speed, so a stick that rests a little off centre, or
+			// is still springing back, keeps the kerbal walking.  Ignore small deflections.
+			if (movementThrottle.x * movementThrottle.x + movementThrottle.z * movementThrottle.z < 0.15f * 0.15f)
+			{
+				movementThrottle.x = 0.0f;
+				movementThrottle.z = 0.0f;
+			}
 
-			if (m_sprintAction.state && movementThrottle.z > 0.5f)
+			// next to a ladder the sprint button grabs it instead
+			if (m_sprintAction.state && movementThrottle.z > 0.5f && !(KerbalVR_EvaBody.vrStockLadderGrab && LadderInReach(kerbalEVA)))
 			{
 				m_isSprinting = true;
 			}
@@ -399,7 +463,8 @@ namespace KerbalVR
 
 			kerbalEVA.tgtRpos = tgtRpos;
 			kerbalEVA.packTgtRPos = packTgtRpos;
-			kerbalEVA.ladderTgtRPos = packTgtRpos; // for now, same as jetpack (so up/down match)
+			// on the game's own ladder the stick climbs: forward is up, back is down (the up/down buttons work too)
+			kerbalEVA.ladderTgtRPos = kerbalEVA.OnALadder ? packTgtRpos + movementThrottle.z * kerbalEVA.transform.up : packTgtRpos;
 		}
 
 		public void HandleMovementInput_Postfix(KerbalEVA kerbalEVA)
@@ -523,11 +588,45 @@ namespace KerbalVR
 				eva.ToggleJetpack();
 			}
 		}
+		/// <summary>
+		/// At a hatch, boards the ship as the B key does on a keyboard.  The game itself keeps track of the hatch in reach.
+		/// Returns true if boarding was started.
+		/// </summary>
+		internal static bool TryBoardAtHatch(string button)
+		{
+			KerbalEVA kerbalEVA = FlightGlobals.ActiveVessel != null ? FlightGlobals.ActiveVessel.evaController : null;
+			if (!kerbalEVA || !Core.IsVrRunning || !kerbalEVA.VesselUnderControl || kerbalEVA.IsSeated()) return false;
+			if (kerbalEVA.currentAirlockTrigger == null || kerbalEVA.currentAirlockPart == null) return false;
+
+			// The game boards through its own "Boarding Part" event, only from standing, floating, swimming or resting on
+			// a ladder; run that same event, so everything the B key does happens here too: the "no free seat" message,
+			// the kerbal's inventory being stored, the question about carried science, and Free IVA putting you in the seat.
+			if (EVAConstructionModeController.MovementRestricted || kerbalEVA.fsm == null || !kerbalEVA.fsm.Started ||
+				kerbalEVA.fsm.CurrentState == null || !kerbalEVA.fsm.CurrentState.StateEvents.Contains(kerbalEVA.On_boardPart))
+			{
+				return false;
+			}
+
+			try
+			{
+				Utils.Log("Boarding " + kerbalEVA.currentAirlockPart.partInfo.title + " with the " + button);
+				kerbalEVA.fsm.RunEvent(kerbalEVA.On_boardPart);
+				return true;
+			}
+			catch (Exception e)
+			{
+				Utils.LogError("Boarding with the " + button + " failed: " + e);
+				return false;
+			}
+		}
+
 		private void Sprint_OnStateDown(SteamVR_Action_Boolean fromAction, SteamVR_Input_Sources fromSource)
 		{
 			KerbalEVA kerbalEVA = FlightGlobals.ActiveVessel.evaController;
 
 			if (!kerbalEVA) return;
+
+			if (KerbalVR_EvaBody.vrBoardWithSprint && TryBoardAtHatch("sprint button")) return;
 
 			if (kerbalEVA.vessel.situation == Vessel.Situations.SPLASHED ||
 				kerbalEVA.vessel.situation == Vessel.Situations.LANDED ||

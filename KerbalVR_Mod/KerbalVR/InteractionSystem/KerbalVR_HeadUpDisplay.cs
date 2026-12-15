@@ -20,7 +20,46 @@ namespace KerbalVR
 		protected int hudPixelHeight = 1024;
 		protected float hudHeight = 1f;
 
-		static readonly float hudDistance = 0.32f;
+		// KerbalVRConfig node in settings.cfg
+		public static bool vrHudFuelBar = false;      // the white and green jetpack fuel bar at the upper right
+		public static bool vrHudFollowHead = true;    // readouts stay in front of your face instead of a fixed spot in front of the kerbal
+		public static float vrHudDistance = 0.25f;    // metres from the eyes
+		public const float MinHudDistance = 0.12f, MaxHudDistance = 0.6f;
+		// where the compass strip sits in the display, measured from its usual place (bottom middle)
+		public static float vrCompassSide = 0f;       // -1 (left) to 1 (right); 1 = one display width
+		public static float vrCompassUp = 0f;         // -1 (down) to 1 (up); 1 = one display height
+		public static float vrCompassSize = 1f;       // 0.3 to 2
+		public const float MinCompassSize = 0.3f, MaxCompassSize = 2f;
+
+		bool appliedFollowHead;
+		float appliedDistance = -1;
+		Transform appliedAnchor;
+
+		void ApplyPlacement()
+		{
+			Transform anchor = FlightCamera.fetch.transform;
+			if (vrHudFollowHead && FlightCamera.fetch.mainCamera != null) anchor = FlightCamera.fetch.mainCamera.transform;
+
+			if (anchor != appliedAnchor || hudCanvas.transform.parent != anchor || appliedFollowHead != vrHudFollowHead || !Mathf.Approximately(appliedDistance, vrHudDistance))
+			{
+				appliedAnchor = anchor;
+				appliedFollowHead = vrHudFollowHead;
+				appliedDistance = vrHudDistance;
+				float distance = Mathf.Clamp(vrHudDistance, MinHudDistance, MaxHudDistance);
+				hudCanvas.transform.SetParent(anchor, false);
+				hudCanvas.transform.localPosition = Vector3.forward * distance;
+				hudCanvas.transform.localRotation = Quaternion.identity;
+				// same apparent size at any distance
+				hudCanvas.transform.localScale = 0.5f / hudPixelWidth * (distance / 0.32f) * Vector3.one;
+			}
+			if (compassImage != null)
+			{
+				float size = Mathf.Clamp(vrCompassSize, MinCompassSize, MaxCompassSize);
+				compassImage.transform.localPosition = new Vector3(Mathf.Clamp(vrCompassSide, -1f, 1f) * hudPixelWidth, (-0.4f + Mathf.Clamp(vrCompassUp, -1f, 1f)) * hudPixelHeight);
+				compassImage.transform.localScale = new Vector3(size, size, 1f);
+			}
+			if (resourceMeter != null && resourceMeter.gameObject.activeSelf != vrHudFuelBar) resourceMeter.gameObject.SetActive(vrHudFuelBar);
+		}
 
 		TMP_FontAsset font;
 		protected TextMeshPro altitudeLabel;
@@ -66,10 +105,8 @@ namespace KerbalVR
 			var anchor = FlightCamera.fetch.transform;
 			// anchor = Scene.GetKerbalEVA().helmetTransform;
 
-			hudCanvas.transform.SetParent(anchor, false);
-			hudCanvas.transform.localPosition = Vector3.forward * hudDistance;
-			hudCanvas.transform.localRotation = Quaternion.identity;
-			hudCanvas.transform.localScale = 0.5f / hudPixelWidth * Vector3.one;
+			appliedAnchor = null;
+			ApplyPlacement();
 			hudCanvas.gameObject.SetActive(true);
 		}
 
@@ -87,6 +124,7 @@ namespace KerbalVR
 
 		protected void Update()
 		{
+			ApplyPlacement();
 			if (altitudeLabel != null && FlightGlobals.ActiveVessel != null)
 			{
 				var activeVessel = FlightGlobals.ActiveVessel;
@@ -108,7 +146,7 @@ namespace KerbalVR
 				compassImage.material.mainTextureScale = new Vector2(0.2f, 1.0f);
 				compassImage.material.mainTextureOffset = new Vector2(heading / 360.0f - 0.5f * 0.2f, 0);
 
-				UpdateResources();
+				if (vrHudFuelBar) UpdateResources();
 			}
 		}
 

@@ -95,6 +95,11 @@ namespace KerbalVR
 			return profiles.First(x => x.name == (isIVA ? ivaProfile : evaProfile)) ?? profiles[0];
 		}
 
+		public bool HasProfile(string name)
+		{
+			return profiles.Any(x => x.name == name);
+		}
+
 		public bool IsKerbalHand(bool isIVA)
 		{
 			return GetProfile(isIVA).isKerbalHand;

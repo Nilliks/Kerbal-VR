@@ -139,6 +139,12 @@ namespace InstallCheck
 			{
 				Alert(message);
 			}
+			else if (assemblyVersion > goodVersions.Max())
+			{
+				// A release newer than anything we know about.  Recent versions of these mods ship their own VR support,
+				// so let the player try it instead of refusing to run.
+				Warn(assemblyName, $"{assemblyName} version {assemblyVersion} is newer than the latest version KerbalVR was tested with ({goodVersions.Max()}).  It may work fine, or it may have rendering problems in VR.");
+			}
 			else
 			{
 				Alert($"Unsupported {assemblyName} version {assemblyVersion}");
@@ -215,6 +221,12 @@ namespace InstallCheck
 			{
 				Alert(errorMessage);
 			}
+		}
+
+		// Newer-than-tested versions are only noted in the log; they don't interrupt the player.
+		private static void Warn(string subject, string message)
+		{
+			Debug.LogWarning($"[KerbalVR] - {message}");
 		}
 
 		private static void Alert(string message)

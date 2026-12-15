@@ -48,7 +48,8 @@ namespace KerbalVR
 
 		private void OnPartActionUIDismiss(Part data)
 		{
-			if (UIPartActionController.Instance.windows.Count == 0)
+			// this event fires before the window is taken off the list, so the last one is still on it
+			if (UIPartActionController.Instance.windows.Count <= 1)
 			{
 				VRFingerTipInputModule.Instance.RemoveCanvas(UIMasterController.Instance.actionCanvas);
 			}
@@ -60,6 +61,8 @@ namespace KerbalVR
 			{
 				window.gameObject.SetLayerRecursive(0);
 				window.rectTransform.anchoredPosition3D = Vector3.zero;
+				// items can be added after the window was first built
+				UIPartActionWindow_CreatePartList_Patch.FixMaterials(window);
 
 				VRFingerTipInputModule.Instance.PushCanvas(UIMasterController.Instance.actionCanvas);
 
@@ -88,7 +91,9 @@ namespace KerbalVR
 			running = running && !Scene.IsInIVA();
 
 			ConfigureCanvas(UIMasterController.Instance.actionCanvas, running);
-			ConfigureCanvas(UIMasterController.Instance.dialogCanvas, running);
+			// with the headset off the head, the pause menu and other dialogs go back to the monitor
+			bool dialogsInHand = running && !m_headsetOff;
+			ConfigureCanvas(UIMasterController.Instance.dialogCanvas, dialogsInHand);
 			ConfigureCanvas(UIMasterController.Instance.screenMessageCanvas, running);
 
 #if GUI_ENABLED
@@ -104,13 +109,8 @@ namespace KerbalVR
 			ConfigureHand(InteractionSystem.Instance.LeftHand, running);
 			ConfigureHand(InteractionSystem.Instance.RightHand, running);
 
-			var handheldCanvases = new Canvas[]
-			{
-				UIMasterController.Instance.actionCanvas,
-				UIMasterController.Instance.dialogCanvas,
-			};
-
-			StartCoroutine(ConfigureHandheldCanvases(handheldCanvases, running));
+			StartCoroutine(ConfigureHandheldCanvases(new Canvas[] { UIMasterController.Instance.actionCanvas }, running));
+			StartCoroutine(ConfigureHandheldCanvases(new Canvas[] { UIMasterController.Instance.dialogCanvas }, dialogsInHand));
 			StartCoroutine(ConfigureHeadsUpCanvas(UIMasterController.Instance.screenMessageCanvas, running));
 		}
 
@@ -119,8 +119,68 @@ namespace KerbalVR
 			VRRunningChanged(Core.IsVrRunning);
 		}
 
+		// KerbalVRConfig node in settings.cfg
+		public static bool vrMenusOnMonitorHeadsetOff = true; // headset taken off: pause menu and dialogs show on the monitor, for the mouse
+		const float HeadsetOffDelay = 3.0f;
+		bool m_headsetOff;
+		float m_lastWorn;
+		public static bool vrEscMenuOnMonitor = true; // the keyboard's Esc key also sends what it opens to the monitor, headset on or off
+		bool m_escapeUsed;
+		float m_escapeTime;
+		bool m_dialogsActive;
+		internal static bool MenusOnMonitor => Instance != null && Instance.m_headsetOff;
+
+		// SteamVR's own idea of whether the headset is in use (it goes idle a few seconds after it stops moving or leaves the head)
+		void UpdateHeadsetOff()
+		{
+			bool off = false;
+			if (vrMenusOnMonitorHeadsetOff && Core.IsVrRunning)
+			{
+				try
+				{
+					var system = OpenVR.System;
+					if (system == null || system.GetTrackedDeviceActivityLevel(OpenVR.k_unTrackedDeviceIndex_Hmd) == EDeviceActivityLevel.k_EDeviceActivityLevel_UserInteraction)
+					{
+						m_lastWorn = Time.unscaledTime;
+					}
+				}
+				catch (Exception)
+				{
+					m_lastWorn = Time.unscaledTime;
+				}
+				off = Time.unscaledTime - m_lastWorn > HeadsetOffDelay;
+
+				// SteamVR doesn't always notice that the headset is off.  The Esc key on the keyboard is pressed by somebody
+				// at the monitor, so what it opens goes there too, at once, and stays there until it is closed.
+				if (vrEscMenuOnMonitor && Input.GetKeyDown(KeyCode.Escape))
+				{
+					m_escapeUsed = true;
+					m_escapeTime = Time.unscaledTime;
+				}
+				else if (m_escapeUsed && !m_dialogsActive && Time.unscaledTime - m_escapeTime > 0.5f)
+				{
+					m_escapeUsed = false;
+				}
+				off = off || m_escapeUsed;
+			}
+			else
+			{
+				m_lastWorn = Time.unscaledTime;
+				m_escapeUsed = false;
+			}
+
+			if (off != m_headsetOff)
+			{
+				m_headsetOff = off;
+				Utils.Log(off ? "Pause menu and dialogs go to the monitor: " + (m_escapeUsed ? "Esc key pressed" : "headset is not being worn") : "Pause menu and dialogs go back to the hand");
+				VRRunningChanged(Core.IsVrRunning);
+			}
+		}
+
 		void LateUpdate()
 		{
+			UpdateHeadsetOff();
+
 			bool anydialogsActive = false;
 			for (int i = 0; i < UIMasterController.Instance.dialogCanvas.gameObject.transform.childCount; ++i)
 			{
@@ -131,7 +191,10 @@ namespace KerbalVR
 				}
 			}
 
-			if (anydialogsActive)
+			m_dialogsActive = anydialogsActive;
+
+			// on the monitor the real mouse works them, and the fingertip module must not hold on to the input
+			if (anydialogsActive && !m_headsetOff)
 			{
 				VRFingerTipInputModule.Instance.PushCanvas(UIMasterController.Instance.dialogCanvas);
 			}
@@ -249,6 +312,7 @@ namespace KerbalVR
 			(1 << 13) | // UI Mask
 			(1 << 14) | // Screens
 			(1 << 15) | // KSC buildings
+			(1 << 17) | // EVA kerbals
 			(1 << 21); // Part triggers
 
 		LineRenderer m_uiLineRenderer;
@@ -341,8 +405,11 @@ namespace KerbalVR
 					raycastMask);
 
 				float hitDistance = isHit ? hit.distance : rayDistance;
-				m_lineRenderer.SetPosition(1, hitDistance * rayDirection);
-				m_lineRenderer.endWidth = 0.0002f * hitDistance;
+				// the line is drawn in the hand's own space, which is scaled along with the VR world size setting
+				float handScale = transform.lossyScale.x;
+				float lineDistance = handScale > 0.0001f ? hitDistance / handScale : hitDistance;
+				m_lineRenderer.SetPosition(1, lineDistance * rayDirection);
+				m_lineRenderer.endWidth = 0.0002f * lineDistance;
 
 				if (!isHit)
 				{
@@ -364,8 +431,48 @@ namespace KerbalVR
 	{
 		static internal VRBaseInputModule ActiveInstance;
 
-		PointerEventData pointerData;
-		Collider m_lastHitCollider = null;
+		// The real mouse on the monitor.  Unity runs one input module at a time, and while the hand laser's module
+		// runs, the game's own mouse module does not, so nothing on the monitor's flight screen reacts to the mouse
+		// (the view and EVA buttons on the crew portraits never appear).  While the mouse is being moved or pressed,
+		// and for a short while after, the laser module steps aside and the game's own module takes over.
+		public static bool vrMouseTakesOver = true;
+		const float MouseHoldSeconds = 2.0f;
+		// While the mouse rests on something on the monitor's screen (reading a button before clicking it) it stays in
+		// charge for longer.  The change of module happens in the frame of a press, and Unity does not process that
+		// frame, so a click after the laser had taken over again would be lost and the buttons would already be hidden.
+		// Not without limit: a mouse left lying on a panel must not keep the laser switched off for good.
+		const float MouseOverUiHoldSeconds = 20.0f;
+		static Vector3 s_lastMousePosition;
+		static float s_lastMouseUse = -100.0f;
+		static int s_mouseFrame = -1;
+
+		internal static bool RealMouseInUse
+		{
+			get
+			{
+				if (!vrMouseTakesOver) return false;
+				if (UISystem.MenusOnMonitor) return true; // the menu is on the monitor: the laser must not take the first click away
+				if (s_mouseFrame != Time.frameCount)
+				{
+					s_mouseFrame = Time.frameCount;
+					Vector3 position = Input.mousePosition;
+					bool moved = (position - s_lastMousePosition).sqrMagnitude > 4.0f; // more than two pixels: not sensor jitter
+					s_lastMousePosition = position;
+					if (moved || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2))
+					{
+						s_lastMouseUse = Time.unscaledTime;
+					}
+				}
+				float idle = Time.unscaledTime - s_lastMouseUse;
+				if (idle < MouseHoldSeconds) return true;
+				// ActiveInstance is null while the game's own mouse module runs, so this asks about the real mouse
+				return idle < MouseOverUiHoldSeconds && ActiveInstance == null &&
+					EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+			}
+		}
+
+		protected PointerEventData pointerData;
+		protected Collider m_lastHitCollider = null;
 		IVRMouseTarget m_mouseTarget;
 
 		protected SteamVR_Input_Sources m_handType = SteamVR_Input_Sources.RightHand; // TODO: switch this when a button is pressed on the other hand
@@ -391,6 +498,32 @@ namespace KerbalVR
 		{
 			base.DeactivateModule();
 			ActiveInstance = null;
+
+			// don't carry a half-finished press over to the next time this module is used
+			if (pointerData != null && pointerData.eligibleForClick)
+			{
+				ExecuteEvents.Execute(pointerData.pointerPress, pointerData, ExecuteEvents.pointerUpHandler);
+				if (pointerData.pointerDrag != null && pointerData.dragging)
+				{
+					ExecuteEvents.Execute(pointerData.pointerDrag, pointerData, ExecuteEvents.endDragHandler);
+				}
+				pointerData.pointerPress = null;
+				pointerData.rawPointerPress = null;
+				pointerData.eligibleForClick = false;
+				pointerData.clickCount = 0;
+				pointerData.pointerDrag = null;
+				pointerData.dragging = false;
+			}
+		}
+
+		/// <summary>The part the laser is on, or null.</summary>
+		protected Part LaserPart
+		{
+			get
+			{
+				if (m_lastHitCollider == null) return null;
+				return m_lastHitCollider.gameObject.GetComponentUpwards<Part>();
+			}
 		}
 
 		protected virtual void GetClickStates(Mouse.Buttons button, out bool clickDown, out bool isClicking, out bool clickUp)
@@ -439,15 +572,15 @@ namespace KerbalVR
 			{
 				if (clickDown)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseDown");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseDown", SendMessageOptions.DontRequireReceiver);
 				}
 				else if (isClicking)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseDrag");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseDrag", SendMessageOptions.DontRequireReceiver);
 				}
 				else if (clickUp)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseUp");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseUp", SendMessageOptions.DontRequireReceiver);
 				}
 			}
 
@@ -478,11 +611,11 @@ namespace KerbalVR
 			{
 				if (m_lastHitCollider)
 				{
-					m_lastHitCollider.gameObject.SendMessage("OnMouseExit");
+					m_lastHitCollider.gameObject.SendMessage("OnMouseExit", SendMessageOptions.DontRequireReceiver);
 				}
 				if (hitCollider)
 				{
-					hitCollider.gameObject.SendMessage("OnMouseEnter");
+					hitCollider.gameObject.SendMessage("OnMouseEnter", SendMessageOptions.DontRequireReceiver);
 				}
 
 				m_lastHitCollider = hitCollider;
@@ -491,7 +624,7 @@ namespace KerbalVR
 
 			if (m_lastHitCollider)
 			{
-				m_lastHitCollider.gameObject.SendMessage("OnMouseOver");
+				m_lastHitCollider.gameObject.SendMessage("OnMouseOver", SendMessageOptions.DontRequireReceiver);
 			}
 
 			// Send enter events and update the highlight.
@@ -587,14 +720,11 @@ namespace KerbalVR
 				pinchButton.button = m_hand.UIHand.PinchState;
 			}
 
-			if (m_lastHitCollider != null)
+			// While the laser is on it decides which part is hovered.  Otherwise the game's own answer stands, which
+			// comes from the desktop mouse cursor (and must keep working for the mouse on the monitor).
+			if (m_hand.UIHand.LaserEnabled)
 			{
-				// TODO: see if we need to be calling Mouse.GetValidHoverPart
-				var part = m_lastHitCollider.gameObject.GetComponentUpwards<Part>();
-				if (part != null)
-				{
-					Mouse.HoveredPart = part;
-				}
+				Mouse.HoveredPart = LaserPart;
 			}
 		}
 
@@ -628,6 +758,76 @@ namespace KerbalVR
 		bool m_PAWFingertipState;
 		bool m_PAWFingertipLatched;
 
+		// The menu button (RightClick action) is held to aim the laser and released to choose.  The module then stays
+		// active for as long as a part menu is open, so the menu doesn't need a button held to stay visible.
+		const float ReleaseGraceSeconds = 0.3f;
+		float m_lastHeldTime = -100.0f;
+		bool m_openedOwnMenu;
+
+		static bool MenuHeld(VRUIHand hand)
+		{
+			return hand.RightClickAction.state || hand.PinchState;
+		}
+
+		static bool AnyPartMenuOpen()
+		{
+			var controller = UIPartActionController.Instance;
+			if (controller == null) return false;
+			for (int i = 0; i < controller.windows.Count; i++)
+			{
+				var window = controller.windows[i];
+				if (window != null && window.Display != UIPartActionWindow.DisplayType.ResourceOnly) return true;
+			}
+			return false;
+		}
+
+		static bool HasMenu(UIPartActionController controller, Part part)
+		{
+			for (int i = 0; i < controller.windows.Count; i++)
+			{
+				if (controller.windows[i] != null && controller.windows[i].part == part) return true;
+			}
+			return false;
+		}
+
+		// the game asks this before treating a click as a click on the world
+		public override bool IsPointerOverGameObject(int pointerId)
+		{
+			return pointerData != null && pointerData.pointerCurrentRaycast.gameObject != null;
+		}
+
+		/// <summary>
+		/// Called every frame from the part menu controller.  Releasing the menu button opens the menu of the part
+		/// the laser is on; releasing it on nothing closes the open menus.
+		/// </summary>
+		internal void HandlePartSelection(UIPartActionController controller)
+		{
+			var uiHand = m_hand.UIHand;
+			bool released = uiHand.RightClickAction.stateUp || (UsePinchAsMouseButton == Mouse.Buttons.Right && uiHand.PinchUp);
+			if (!released) return;
+
+			bool openedOwnMenu = m_openedOwnMenu;
+			m_openedOwnMenu = false;
+
+			// the finger is on the menu itself
+			if (IsPointerOverGameObject(-1)) return;
+
+			Part part = uiHand.LaserEnabled ? LaserPart : null;
+			if (part != null)
+			{
+				controller.SelectPart(part, false, false);
+				if (!HasMenu(controller, part))
+				{
+					string title = part.partInfo != null ? part.partInfo.title : part.name;
+					ScreenMessages.PostScreenMessage($"{title}: nothing to use from here (too far away?)", 3.0f, ScreenMessageStyle.UPPER_CENTER);
+				}
+			}
+			else if (!openedOwnMenu && uiHand.RightClickAction.stateUp)
+			{
+				controller.Deselect(false);
+			}
+		}
+
 		protected override void Awake()
 		{
 			base.Awake();
@@ -656,7 +856,14 @@ namespace KerbalVR
 				var left = InteractionSystem.Instance.LeftHand.UIHand;
 				var right = InteractionSystem.Instance.RightHand.UIHand;
 
-				return left.RightClickAction.state || left.PinchState || right.RightClickAction.state || right.PinchState;
+				if (MenuHeld(left) || MenuHeld(right))
+				{
+					m_lastHeldTime = Time.unscaledTime;
+					return true;
+				}
+
+				// stay active through the release (that is when the part is chosen) and while a menu is open
+				return Time.unscaledTime - m_lastHeldTime < ReleaseGraceSeconds || AnyPartMenuOpen();
 			}
 
 			return false;
@@ -666,9 +873,14 @@ namespace KerbalVR
 		{
 			base.ActivateModule();
 
-			var rightHand = InteractionSystem.Instance.RightHand.UIHand;
+			// the hand that presses the menu button is the one that points; the menu sits on the other hand.
+			// With no button held (a menu was already open) the hands stay as they were.
+			bool rightHeld = MenuHeld(InteractionSystem.Instance.RightHand.UIHand);
+			bool leftHeld = MenuHeld(InteractionSystem.Instance.LeftHand.UIHand);
+			if (rightHeld) m_handType = SteamVR_Input_Sources.RightHand;
+			else if (leftHeld) m_handType = SteamVR_Input_Sources.LeftHand;
 
-			m_handType = (rightHand.RightClickAction.state || rightHand.PinchState) ? SteamVR_Input_Sources.LeftHand : SteamVR_Input_Sources.RightHand;
+			m_hand.otherHand.UIHand.LaserEnabled = false;
 			m_hand.UIHand.LaserEnabled = true;
 
 			UISystem.Instance.ActivatePDACanvas(m_hand.otherHand);
@@ -689,6 +901,8 @@ namespace KerbalVR
 				if (eva != null)
 				{
 					UIPartActionController.Instance.SelectPart(eva.part, false, false);
+					// releasing the button on nothing would normally close the menus; not the one this press opened
+					m_openedOwnMenu = rightHeld || leftHeld;
 				}
 			}
 		}
@@ -698,10 +912,22 @@ namespace KerbalVR
 			base.DeactivateModule();
 			UISystem.Instance.PdaCanvasAnchor.gameObject.SetActive(false);
 			m_hand.UIHand.LaserEnabled = false;
+			m_openedOwnMenu = false;
 		}
 
 		public override void Process()
 		{
+			// pressing the menu button on the hand that carries the menu swaps the hands over
+			var other = m_hand.otherHand.UIHand;
+			if (other.RightClickAction.stateDown && !m_hand.UIHand.RightClickAction.state)
+			{
+				m_hand.UIHand.LaserEnabled = false;
+				m_handType = m_hand.otherHand.handType;
+				m_hand.UIHand.LaserEnabled = true;
+				UISystem.Instance.ActivatePDACanvas(m_hand.otherHand);
+				m_PAWFingertipLatched = false;
+			}
+
 			base.Process();
 			m_lastPAWFingertipState = m_PAWFingertipState;
 		}
@@ -786,7 +1012,7 @@ namespace KerbalVR
 
 		public override bool ShouldActivateModule()
 		{
-			return Core.IsVrRunning && m_hand.UIHand.enabled && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
+			return Core.IsVrRunning && m_hand.UIHand.enabled && !RealMouseInUse && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
 		}
 
 		protected override void CastRay(out Collider hitCollider, ref PointerEventData pointerData)
@@ -888,11 +1114,20 @@ namespace KerbalVR
 	{
 		public static void Postfix(UIPartActionController __instance)
 		{
-			var hand = VRBaseInputModule.ActiveInstance?.VRUIHand;
-
-			if (hand && (hand.RightClickAction.stateDown || VRBaseInputModule.ActiveInstance.UsePinchAsMouseButton == Mouse.Buttons.Right && hand.PinchDown))
+			// The game's own TrySelect only looks at the real mouse.  In VR the part is chosen by the laser when the
+			// menu button is released (see VRFingerTipInputModule).
+			if (VRBaseInputModule.ActiveInstance is VRFingerTipInputModule fingertips)
 			{
-				__instance.HandleMouseClick(null, HighLogic.LoadedSceneIsFlight);
+				fingertips.HandlePartSelection(__instance);
+			}
+			else if (!HighLogic.LoadedSceneIsFlight)
+			{
+				// other scenes (the editor) keep the old behaviour: the button acts as a right click on the hovered part
+				var hand = VRBaseInputModule.ActiveInstance?.VRUIHand;
+				if (hand && hand.RightClickAction.stateDown)
+				{
+					__instance.HandleMouseClick(null, false);
+				}
 			}
 		}
 	}
@@ -914,7 +1149,38 @@ namespace KerbalVR
 		{
 			if (Core.IsVrRunning)
 			{
-				__instance.GetComponentInChildren<Graphic>().material.shader = Shader.Find("UI/Default"); // this defaults to "UI/KSP/Color Overlay" which has z-write on, which causes z-fighting when rendered in worldspace
+				FixMaterials(__instance);
+			}
+		}
+
+		static readonly HashSet<Material> s_fixedMaterials = new HashSet<Material>();
+		static readonly HashSet<string> s_loggedShaders = new HashSet<string>();
+		static Shader s_uiDefault;
+
+		// "UI/KSP/Color Overlay" has z-write on, which causes z-fighting (black jagged marks) when the menu is drawn in
+		// the world.  The window's pieces don't all share one material (the sliders have their own), so every one is checked.
+		internal static void FixMaterials(UIPartActionWindow window)
+		{
+			if (s_uiDefault == null) s_uiDefault = Shader.Find("UI/Default");
+			if (s_uiDefault == null) return;
+
+			foreach (Graphic graphic in window.GetComponentsInChildren<Graphic>(true))
+			{
+				// Text is left alone: it has its own shaders, and asking a text sub-mesh that has no material yet for
+				// its material throws (every frame, because the menu is then set up again on the next frame).
+				if (graphic == null || graphic is TMPro.TMP_Text || graphic is TMPro.TMP_SubMeshUI) continue;
+
+				Material material;
+				try { material = graphic.material; }
+				catch (Exception) { continue; }
+				if (material == null || material.shader == null || !s_fixedMaterials.Add(material)) continue;
+
+				string shaderName = material.shader.name;
+				if (s_loggedShaders.Add(shaderName)) Utils.Log("Part menu in VR uses shader: " + shaderName);
+				if (shaderName == "UI/KSP/Color Overlay")
+				{
+					material.shader = s_uiDefault;
+				}
 			}
 		}
 	}
