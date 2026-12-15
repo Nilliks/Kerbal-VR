@@ -868,6 +868,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_WristComputer.vrHologramSize)] = KerbalVR_WristComputer.vrHologramSize.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristInCockpit)] = Format(KerbalVR_WristComputer.vrWristInCockpit);
 				values[nameof(KerbalVR_WristComputer.vrMirrorPixels)] = KerbalVR_WristComputer.vrMirrorPixels.ToString("0", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_WristComputer.vrMirrorKeepMonitor)] = Format(KerbalVR_WristComputer.vrMirrorKeepMonitor);
 				values[nameof(KerbalVR_WristComputer.vrMirrorFlip)] = KerbalVR_WristComputer.vrMirrorFlip.ToString(CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristTwist)] = KerbalVR_WristComputer.vrWristTwist.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(VrScale.vrSeatExtraHeight)] = VrScale.vrSeatExtraHeight.ToString("0.##", CultureInfo.InvariantCulture);

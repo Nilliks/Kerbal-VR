@@ -398,6 +398,7 @@ namespace KerbalVR
 		internal Vector3 GetKerbalMovementThrottle()
 		{
 			Vector2 moveStick = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStick = Vector2.zero; // the stick is zooming the wrist's flat screen
 			return new Vector3(
 				moveStick.x,
 				m_rcsUpAction.GetAxis(SteamVR_Input_Sources.Any) - m_rcsDownAction.GetAxis(SteamVR_Input_Sources.Any),
@@ -478,6 +479,7 @@ namespace KerbalVR
 			Vector2 lookStickInput = m_lookStickAction.GetAxis(SteamVR_Input_Sources.Any);
 			if (KerbalVR_WristComputer.StickCaptured) lookStickInput = Vector2.zero; // the stick is scrolling the wrist hologram
 			Vector2 moveStickInput = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStickInput = Vector2.zero; // the stick is zooming the wrist's flat screen
 
 			float yaw = lookStickInput.x;
 
@@ -558,6 +560,7 @@ namespace KerbalVR
 			// ----- translation
 
 			Vector2 moveStickInput = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStickInput = Vector2.zero; // the stick is zooming the wrist's flat screen
 			float verticalInput = m_rcsUpAction.GetAxis(SteamVR_Input_Sources.Any) - m_rcsDownAction.GetAxis(SteamVR_Input_Sources.Any);
 
 			// TODO: deadzone/exponent? builtin response seems OK

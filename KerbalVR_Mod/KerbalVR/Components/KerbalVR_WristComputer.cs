@@ -896,7 +896,7 @@ namespace KerbalVR
 		{
 			var s = new StringBuilder();
 			s.Append(m_page).Append('|').Append(m_confirmHelmet).Append('|').Append(m_listOffset).Append('|');
-			s.Append(m_mirrorWanted).Append('|').Append(m_eva != null).Append('|');
+			s.Append(m_mirrorWanted).Append('|').Append(vrMirrorKeepMonitor).Append('|').Append(m_eva != null).Append('|');
 			if (m_page == AppsPage) AppendApps(s);
 			Vessel active = FlightGlobals.ActiveVessel;
 			if (m_eva == null) return s.Append(active != null ? active.vesselName : "").ToString();
