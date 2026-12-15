@@ -572,6 +572,16 @@ namespace KerbalVR
 			}
 			if (m_nearClipCamera != null && m_nearClipCamera != camera) RestoreNearClip();
 
+			// TUFX's anti-aliasing tells Unity to draw see-through things with a second projection, and only refreshes
+			// that one while it runs. With it off in VR the second one keeps the old near clip, so flags and other
+			// see-through things are depth tested as if several times nearer and show through parts in front of them.
+			if (VrModSwitches.vrDisableTufxTaa && !camera.useJitteredProjectionMatrixForTransparentRendering)
+			{
+				Matrix4x4 old = camera.GetStereoNonJitteredProjectionMatrix(Camera.StereoscopicEye.Left);
+				Utils.Log($"Camera '{camera.name}' drew see-through things with their own projection (nearest distance {old.m23 / (old.m22 - 1.0f):0.####}, the rest {camera.nearClipPlane:0.####}); now the same for both");
+				camera.useJitteredProjectionMatrixForTransparentRendering = true;
+			}
+
 			// the setting was changed in the menu: start again from the game's value
 			if (m_nearClipCamera == camera && !Mathf.Approximately(m_setNearClip, HelmetNearClip) && Mathf.Approximately(camera.nearClipPlane, m_setNearClip))
 			{
