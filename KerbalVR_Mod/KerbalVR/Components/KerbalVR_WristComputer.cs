@@ -93,7 +93,7 @@ namespace KerbalVR
 		static readonly Color32 RED = new Color32(255, 84, 70, 255);
 		static readonly Color32 TXT = new Color32(222, 236, 245, 255);
 		static readonly Color32 DIM = new Color32(140, 170, 195, 255);
-		static readonly Color32 ACTIVE = new Color32(34, 76, 108, 255);
+		static readonly Color32 ACTIVE = new Color32(52, 108, 150, 255);
 		static readonly Color32 DARK = new Color32(8, 14, 26, 255);
 
 		const float CaseGlow = 0.3f; // how much of its own colour the case gives off in the dark
