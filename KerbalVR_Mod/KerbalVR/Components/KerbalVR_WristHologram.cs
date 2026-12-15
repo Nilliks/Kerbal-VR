@@ -22,6 +22,7 @@ namespace KerbalVR
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristHologram = true;
 		public static float vrHologramSize = 1.0f;
+		public static bool vrHologramCloseOnLower = false; // lowering the wrist closes the part menu (off: it stays until closed)
 		public static bool vrHologramPicture = true;  // the menu is drawn into a picture first, so it shows close to the eye
 		public const float MinHologramSize = 0.5f, MaxHologramSize = 2.5f;
 
@@ -181,6 +182,7 @@ namespace KerbalVR
 		static void LoadHologram(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrWristHologram), ref vrWristHologram);
+			node.TryGetValue(nameof(vrHologramCloseOnLower), ref vrHologramCloseOnLower);
 			node.TryGetValue(nameof(vrHologramPicture), ref vrHologramPicture);
 			node.TryGetValue(nameof(vrHologramSize), ref vrHologramSize);
 			vrHologramSize = Mathf.Clamp(vrHologramSize, MinHologramSize, MaxHologramSize);
@@ -363,7 +365,7 @@ namespace KerbalVR
 
 			// kept subtle: the menu stays steady and nearly solid so small words are easy to read
 			float fadeIn = Mathf.Clamp01((Time.unscaledTime - m_holoStarted) / 0.25f);
-			m_holoGroup.alpha = fadeIn * 0.96f;
+			m_holoGroup.alpha = PictureMode ? 1.0f : fadeIn * 0.96f;
 
 			bool over = false;
 			Vector3 point = Vector3.zero;
@@ -384,7 +386,7 @@ namespace KerbalVR
 			LayOutMenus();
 			UpdateHologramPicture(canvas);
 			UpdateHologramFx(over, point, over && (TriggerHeld() || depth > -HoloTouch));
-			if (LoweredWrist()) CloseMenus();
+			if (vrHologramCloseOnLower && LoweredWrist()) CloseMenus();
 		}
 
 		// The menus side by side from the box's top left corner, moved by the scroll.
