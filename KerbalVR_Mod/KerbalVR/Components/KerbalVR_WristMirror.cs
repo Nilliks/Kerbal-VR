@@ -84,7 +84,6 @@ namespace KerbalVR
 		Panel m_grabPanel;                   // the one held by a grip
 		Hand m_grabHand;
 		bool m_grabTwoHands;
-		float m_grabSpan, m_grabScale;
 		Panel m_closePanel;                  // the one whose X or pin is pointed at
 		int m_closeButton;                   // 1 = its X, 2 = its pin
 		bool m_closeArmed;
