@@ -26,7 +26,7 @@ namespace KerbalVR
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristInCockpit = true;   // the wrist computer also shows inside the ship
-		public static float vrMirrorPixels = 1000;    // how many of the monitor's pixels fit across the box (fewer = bigger picture)
+		public static float vrMirrorPixels = 1643;    // how many of the monitor's pixels fit across the box (fewer = bigger picture)
 		public const float MinMirrorPixels = 500, MaxMirrorPixels = 4000;
 		public static bool vrMirrorKeepMonitor = true; // the monitor keeps showing the game while the flat screen is on
 		public static int vrMirrorFlip = -1;          // -1 = work it out, 0 = as copied, 1 = upside down

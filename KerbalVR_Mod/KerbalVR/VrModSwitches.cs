@@ -17,8 +17,8 @@ namespace KerbalVR
 		// --- settings (KerbalVRConfig node in settings.cfg) ---
 		public static bool vrDisableRealWindows = true;     // RealWindows drawing in VR from the outside view crashes the game (2026-12-13), so off unless chosen
 		public static bool vrRealWindowsStereo = true;      // draw RealWindows once per eye (see RealWindowsStereo)
-		public static bool vrResetAudio = false;            // restart the game's sound output shortly after VR starts
-		public static bool vrDisableTufx = false;
+		public static bool vrResetAudio = true;            // restart the game's sound output shortly after VR starts
+		public static bool vrDisableTufx = true;
 		// Temporal anti-aliasing blends each frame with the one before.  Scatterer's has no working two-eye path and
 		// leaves a faint copy of the scene that follows the head; TUFX's depends on motion vectors Scatterer replaces.
 		public static bool vrDisableScattererTaa = true;
@@ -28,9 +28,9 @@ namespace KerbalVR
 		public static bool vrLowOcean = false;
 		public static bool vrDisableReflectionUpdates = true;
 		public static bool vrDisableSSR = true;
-		public static int vrCloudUpscaling = -1;           // -1: same as outside VR; otherwise index into EVE's TemporalUpscaling (6 = x9, 8 = x16, 9 = x32)
-		public static float vrParallaxMaxTessellation = -1; // -1: same as outside VR
-		public static float vrParallaxScatterRange = 1.0f;  // multiplier on top of the normal range; 1: unchanged
+		public static int vrCloudUpscaling = 6;           // -1: same as outside VR; otherwise index into EVE's TemporalUpscaling (6 = x9, 8 = x16, 9 = x32)
+		public static float vrParallaxMaxTessellation = 8f; // -1: same as outside VR
+		public static float vrParallaxScatterRange = 0.55f;  // multiplier on top of the normal range; 1: unchanged
 		public static bool vrDisableParallaxScaledShadows = false;
 		public static bool vrDisableEveShadows = false;   // EVE's cloud and eclipse shadows on the ground: a suspect for the faint ghost image in VR
 

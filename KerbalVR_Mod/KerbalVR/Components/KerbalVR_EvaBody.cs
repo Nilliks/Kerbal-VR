@@ -16,17 +16,17 @@ namespace KerbalVR
 	internal class KerbalVR_EvaBody : MonoBehaviour
 	{
 		// KerbalVRConfig node in settings.cfg
-		public static bool vrHideEvaBody = false;
-		public static bool vrRealisticHelmet = false;
-		public static float vrHelmetScale = 0.5f; // a kerbal's helmet is roughly twice the size of a real one
+		public static bool vrHideEvaBody = true;
+		public static bool vrRealisticHelmet = true;
+		public static float vrHelmetScale = 0.35f; // a kerbal's helmet is roughly twice the size of a real one
 
 		public const float MinHelmetScale = 0.3f, MaxHelmetScale = 1.0f;
 
 		public static bool vrEvaKeepUpright = true;  // don't let the walking and running animation tilt the view
-		public static float vrEvaWalkSpeed = 1.0f;   // multipliers on the kerbal's own speeds, first-person VR only
-		public static float vrEvaRunSpeed = 1.0f;
+		public static float vrEvaWalkSpeed = 3f;   // multipliers on the kerbal's own speeds, first-person VR only
+		public static float vrEvaRunSpeed = 3f;
 		public static bool vrEvaNoFalling = true;    // the kerbal doesn't tumble over (ragdoll) from bumps and trips
-		public static float vrEvaExtraHeight = 0.0f; // metres added to your eye height while standing on the ground
+		public static float vrEvaExtraHeight = 0.2f; // metres added to your eye height while standing on the ground
 		public const float MaxExtraHeight = 1.5f;
 		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
 		public static bool vrEvaInstantJump = true;   // the jump happens when the button is pressed, without the crouch first
@@ -43,13 +43,13 @@ namespace KerbalVR
 		// shows.  This slides it forward until the rim of the opening comes into the edge of the view.
 		public static float vrHelmetForward = 0.10f;
 		public const float MinHelmetForward = -0.05f, MaxHelmetForward = 0.20f;
-		public static float vrHelmetUp = 0.0f;
+		public static float vrHelmetUp = 0.05f;
 		public const float MinHelmetUp = -0.15f, MaxHelmetUp = 0.15f;
 		// How strongly the glass in front of your face shows its reflections, glints and smudges (0: no glass drawn).
 		// The kerbal's own visor is a solid mirror from outside, so the headset helmet draws its own: see HelmetGlass.
 		public static float vrHelmetGlassShine = 0.5f;
 		public const float MaxHelmetGlassShine = 1.5f;
-		public static float vrHelmetTilt = 0.0f; // degrees; above 0 tips the top of the helmet forward
+		public static float vrHelmetTilt = 21f; // degrees; above 0 tips the top of the helmet forward
 		public const float MinHelmetTilt = -45.0f, MaxHelmetTilt = 45.0f;
 		float m_builtForward = float.NaN;
 		float m_builtUp = float.NaN;
@@ -60,7 +60,7 @@ namespace KerbalVR
 		static readonly Vector3 HeadCentreFromEyes = new Vector3(0.0f, -0.02f, -0.09f);
 		// the flight camera normally doesn't draw anything this close
 		// nearest distance the flight camera draws while you look out of the kerbal (the game's own is about 0.21 m)
-		public static float vrEvaNearClip = 0.05f;
+		public static float vrEvaNearClip = 0.03f;
 		public const float MinNearClip = 0.03f, MaxNearClip = 0.21f;
 		static float HelmetNearClip
 		{

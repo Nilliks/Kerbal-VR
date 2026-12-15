@@ -25,23 +25,23 @@ namespace KerbalVR
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristComputer = true;
-		public static float vrWristScale = 0.8f;      // 1 = sized for a real forearm
+		public static float vrWristScale = 1.4f;      // 1 = sized for a real forearm
 		public const float MinWristSize = 0.4f, MaxWristSize = 2.0f;
-		public static float vrWristUpArm = 0.10f;     // metres from the wrist back toward the elbow
+		public static float vrWristUpArm = 0.08f;     // metres from the wrist back toward the elbow
 		public const float MinAlongArm = -0.30f, MaxAlongArm = 0.40f;
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
-		public static float vrWristBrightness = 1.0f; // screen brightness; the screen glows by itself and isn't darkened by shadow
+		public static float vrWristBrightness = 1.3f; // screen brightness; the screen glows by itself and isn't darkened by shadow
 		public const float MinBrightness = 0.5f, MaxBrightness = 2.5f;
 		public static bool vrWristLateDraw = true;    // screens are drawn after the game's shadow and haze passes, so shade can't darken them
-		public static float vrWristFaceHead = 45.0f;  // degrees the screen may roll around the arm to face the eyes (0 = fixed to the arm)
+		public static float vrWristFaceHead = 0.0f;   // degrees the screen may roll around the arm to face the eyes (0 = fixed to the arm)
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
-		public static float vrWristYaw = 0.0f;        // degrees: swings the hand end of the device sideways
+		public static float vrWristYaw = -50.0f;      // degrees: swings the hand end of the device sideways
 		public const float MinWristTilt = -60.0f, MaxWristTilt = 60.0f;
-		public static float vrWristLift = 0.0f;       // metres off the arm, out of the screen
-		public static float vrWristSide = 0.0f;       // metres sideways across the arm
+		public static float vrWristLift = -0.04f;     // metres off the arm, out of the screen
+		public static float vrWristSide = -0.005f;    // metres sideways across the arm
 		public const float MinWristOffset = -0.30f, MaxWristOffset = 0.30f;
-		public static float vrWristTwist = 0.0f;      // degrees turned around the arm, like turning a bracelet
+		public static float vrWristTwist = 5.0f;      // degrees turned around the arm, like turning a bracelet
 		public const float MinTwist = -180.0f, MaxTwist = 180.0f;
 
 		public static void Load(ConfigNode node)

@@ -68,8 +68,8 @@ namespace KerbalVR
 		// configurable from the KerbalVRConfig node in settings.cfg; a negative value means "leave this setting alone"
 		public static int vrAntiAliasing = 0;
 		public static int vrPixelLightCount = 8;
-		public static float vrRenderScale = 1.0f;
-		public static float vrShadowDistanceScale = 1.0f;
+		public static float vrRenderScale = 0.8f;
+		public static float vrShadowDistanceScale = 0.5f;
 
 		// Texture detail while VR is on: -1 same as outside VR, 0 full, 1 half size, 2 quarter, 3 eighth.
 		// Half-size textures take a quarter of the graphics memory, which is what VR needs room for.
@@ -115,7 +115,7 @@ namespace KerbalVR
 		// automatic resolution: lowers the eye resolution when the frame rate falls below the target, and raises it
 		// again (up to vrRenderScale) when there is headroom
 		public static bool vrAutoResolution = false;
-		public static float vrTargetFps = 45.0f;
+		public static float vrTargetFps = 35f;
 		public static float vrMinRenderScale = 0.5f;
 
 		const float AutoSampleSeconds = 3.0f;
