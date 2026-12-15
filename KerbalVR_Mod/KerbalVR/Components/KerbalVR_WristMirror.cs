@@ -34,17 +34,29 @@ namespace KerbalVR
 		const float MirrorWidth = 0.26f, MirrorHeight = 0.18f; // the box, in the model's metres at hologram size 1
 		const int MirrorTextureWidth = 1280;
 
-		bool m_mirrorWanted;
-		bool m_mirrorShowing;
-		RenderTexture m_mirrorFull, m_mirrorView;
-		Material m_mirrorMaterial;
-		GameObject m_mirrorFx;
-		float m_mirrorFxSize = -1;
-		Transform m_mirrorQuad, m_mirrorDot;
+		// One flat screen: a box that shows a part of the monitor.  One can sit on the arm; any number more can be
+		// left around the cockpit, each looking at its own part of the monitor.
+		class Panel
+		{
+			public GameObject fx, beam;
+			public Transform quad, dot, mouse, close;
+			public float fxSize, closeSize;
+			public RenderTexture view;
+			public Material material;
+			public Vector2 centre = new Vector2(1.0f, 1.0f); // middle of the shown part, 0..1 across and up the monitor
+			public Vector2 origin, size;                       // the shown part, 0..1, from the bottom left
+			public float pixels;                               // how many of the monitor's pixels fit across it
+			public bool detached;                              // off the arm: in a hand, or left somewhere
+		}
+
+		readonly List<Panel> m_panels = new List<Panel>();
+		const int MaxPanels = 6;
+		bool m_mirrorWanted;   // a flat screen on the arm is wanted
+		bool m_mirrorShowing;  // the monitor is being copied
+		RenderTexture m_mirrorFull, m_monitorKeep;
+		bool m_haveKeep, m_wipeNow;
 		Camera m_clearCamera;
 		bool m_savedDeviceView;
-		Vector2 m_mirrorCentre = new Vector2(1.0f, 1.0f);   // middle of the shown part, 0..1 across and up the monitor
-		Vector2 m_mirrorOrigin, m_mirrorSize;             // the shown part, 0..1, from the bottom left
 		bool m_mouseDown;
 		float m_mouseDownAt;
 		bool m_pressPending, m_wasPressing;
@@ -54,27 +66,22 @@ namespace KerbalVR
 		Coroutine m_mirrorCopy;
 		bool m_mirrorLogged;
 		float m_mirrorLastCopy;
-		const float MirrorCopiesPerSecond = 30; // the monitor is copied this often at most; every frame costs frame rate at 4K
+		const float MirrorCopiesPerSecond = 30; // the monitor is copied this often at most; every copy costs frame rate at 4K
 		bool m_mirrorKeptMonitor;
 
-		// taken off the arm
-		Vector3 m_mirrorDock;                // where the box sits on the wrist computer
-		GameObject m_mirrorBeam;
-		Transform m_mirrorMouse;             // the real mouse pointer, drawn on the picture
-		Transform m_mirrorClose;             // the little X beside the top right corner
-		float m_mirrorCloseSize;
-		bool m_closeWasPressed, m_closeArmed;
-		bool m_mirrorDetached;               // left somewhere off the arm
-		Hand m_mirrorGrabber;                // the hand holding it by the grip
-		bool m_mirrorTwoHands;
-		float m_mirrorGrabSpan, m_mirrorGrabScale;
+		Panel m_grabPanel;                   // the one held by a grip
+		Hand m_grabHand;
+		bool m_grabTwoHands;
+		float m_grabSpan, m_grabScale;
+		Panel m_closePanel;                  // the one whose X is pointed at
+		bool m_closeArmed;
 		readonly bool[] m_gripWas = new bool[2];
 		static int s_overMirrorFrame = -10;
 		static SteamVR_Action_Vector2 s_moveStickAction, s_anyStickAction;
 		bool m_stickSetOn;
 		static SteamVR_Action_Boolean s_gripAction;
-		const float MirrorGrabReach = 0.10f; // metres around the box within which a grip takes hold of it
-		const float MirrorDockReach = 0.12f; // metres from its place on the arm within which letting go puts it back
+		const float MirrorGrabReach = 0.10f; // metres around a box within which a grip takes hold of it
+		const float MirrorDockReach = 0.12f; // metres from the place on the arm within which letting go puts it there
 
 		/// <summary>The left stick is zooming the flat screen, so it shouldn't also move the kerbal or the ship.</summary>
 		internal static bool MoveStickCaptured => Fresh(s_overMirrorFrame);
@@ -197,26 +204,97 @@ namespace KerbalVR
 
 		#endregion
 
+		// the flat screen on the arm, if there is one
+		Panel Docked()
+		{
+			foreach (Panel panel in m_panels)
+			{
+				if (!panel.detached) return panel;
+			}
+			return null;
+		}
+
+		int PlacedPanels()
+		{
+			int count = 0;
+			foreach (Panel panel in m_panels)
+			{
+				if (panel.detached) count++;
+			}
+			return count;
+		}
+
+		// where the box sits on the wrist computer (its middle)
+		static Vector3 DockPoint()
+		{
+			return HoloOrigin + new Vector3(0, MirrorHeight * vrHologramSize * 0.5f, 0);
+		}
+
+		void ClosePanel(Panel panel)
+		{
+			if (m_grabPanel == panel) { m_grabPanel = null; m_grabHand = null; }
+			if (m_closePanel == panel) m_closePanel = null;
+			if (panel.fx != null) Destroy(panel.fx);
+			if (panel.view != null) { panel.view.Release(); Destroy(panel.view); }
+			if (panel.material != null) Destroy(panel.material);
+			m_panels.Remove(panel);
+			m_signature = null;
+		}
+
+		void SetWipe(bool on)
+		{
+			// wiped: the monitor shows the flat interface alone on a dark background, which is what gets copied
+			m_wipeNow = on;
+			XRSettings.showDeviceView = on ? false : m_savedDeviceView;
+			if (m_clearCamera != null) m_clearCamera.enabled = on;
+		}
+
 		void UpdateMirror(Hand rightHand)
 		{
-			// the part menu's hologram uses the same place and goes first
-			// (once it has been taken off the arm it has a place of its own and both can show)
-			bool active = m_mirrorWanted && (!m_hologramOn || m_mirrorDetached || m_mirrorGrabber != null);
-			if (active && m_mirrorShowing && m_mirrorKeptMonitor != vrMirrorKeepMonitor) HideMirror(); // switched: start again
-			if (!active)
+			Hand leftHand = InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null;
+			Transform room = m_root.transform.parent != null ? m_root.transform.parent.parent : null; // what the hands move in
+
+			// boxes whose objects went with a rebuilt wrist computer, or that were left in a room the hands are no
+			// longer in (inside to outside), are gone
+			for (int i = m_panels.Count - 1; i >= 0; i--)
+			{
+				Panel panel = m_panels[i];
+				bool lost = panel.fx == null;
+				if (!lost && panel.detached && panel != m_grabPanel && (room == null || panel.fx.transform.parent != room)) lost = true;
+				if (lost) ClosePanel(panel);
+			}
+
+			Panel docked = Docked();
+			if (m_mirrorWanted && docked == null && m_panels.Count < MaxPanels)
+			{
+				docked = new Panel { pixels = vrMirrorPixels };
+				m_panels.Add(docked);
+				BuildPanelFx(docked);
+				m_signature = null;
+			}
+			if (!m_mirrorWanted && docked != null)
+			{
+				ClosePanel(docked);
+				docked = null;
+			}
+			if (m_mirrorJumpSet && docked != null)
+			{
+				m_mirrorJumpSet = false;
+				docked.centre = m_mirrorJump;
+			}
+
+			if (m_panels.Count == 0)
 			{
 				if (m_mirrorShowing) HideMirror();
 				return;
 			}
+			if (m_mirrorShowing && m_mirrorKeptMonitor != vrMirrorKeepMonitor) HideMirror(); // switched: start again
 
 			if (!m_mirrorShowing)
 			{
 				m_mirrorShowing = true;
-				// Either the monitor carries on showing the game, and the copy is the whole of that picture, or it shows
-				// the flat interface alone on a dark background, which is cleaner to read in the headset.
 				m_savedDeviceView = XRSettings.showDeviceView;
 				m_mirrorKeptMonitor = vrMirrorKeepMonitor;
-				if (!m_mirrorKeptMonitor) XRSettings.showDeviceView = false;
 				if (m_clearCamera == null)
 				{
 					var go = new GameObject("KVR_WristMirrorClear");
@@ -228,107 +306,131 @@ namespace KerbalVR
 					m_clearCamera.stereoTargetEye = StereoTargetEyeMask.None;
 					m_clearCamera.useOcclusionCulling = false;
 				}
-				m_clearCamera.enabled = !m_mirrorKeptMonitor;
+				// The copy is always of the flat interface alone.  With the monitor kept, only every other copy's
+				// frame is drawn that way, and the monitor is given back its normal picture straight afterwards.
+				m_haveKeep = false;
+				SetWipe(!m_mirrorKeptMonitor);
 				StickSet(true);
 				m_mirrorCopy = StartCoroutine(CopyScreen());
 				Utils.Log("Wrist flat screen on, monitor " + (m_mirrorKeptMonitor ? "keeps showing the game" : "dark"));
 			}
 
-			if (m_mirrorFx == null || !Mathf.Approximately(m_mirrorFxSize, vrHologramSize)) BuildMirrorFx();
-			if (!m_mirrorFx.activeSelf) m_mirrorFx.SetActive(true);
-			bool carried = UpdateMirrorGrab(rightHand);
-
-			// the X beside the corner puts the flat screen away
-			if (!carried && rightHand != null && m_mirrorClose != null)
+			// the one on the arm gives way to the part menu's hologram, which uses the same place
+			if (docked != null)
 			{
-				bool closePointed = PointAt(rightHand, m_mirrorFx.transform, out Vector3 tip, out float closeDepth, out bool closeByLine);
-				tip -= m_mirrorClose.localPosition;
-				tip.z = closeDepth; // the fingertip's distance in metres, however big the screen has been pulled
-				float half = m_mirrorCloseSize * 0.75f;
-				bool onClose = closePointed && Mathf.Abs(tip.x) <= half && Mathf.Abs(tip.y) <= half && (closeByLine || tip.z > -HoloReach);
-				// the press has to start on the X: sliding onto it with the trigger already down doesn't count
-				bool closeDown = TriggerHeld() || (onClose && !closeByLine && tip.z > -HoloTouch);
-				if (!onClose) m_closeArmed = false;
-				else if (!closeDown) m_closeArmed = true;
-				bool closePressed = onClose && closeDown && m_closeArmed;
-				m_mirrorClose.localScale = Vector3.one * (onClose ? 1.25f : 1.0f);
-				if (onClose) s_overHologramFrame = Time.frameCount; // the trigger is ours
-				if (closePressed && !m_closeWasPressed)
+				if (!Mathf.Approximately(docked.fxSize, vrHologramSize)) BuildPanelFx(docked);
+				if (docked.fx.activeSelf == m_hologramOn) docked.fx.SetActive(!m_hologramOn);
+			}
+			foreach (Panel panel in m_panels)
+			{
+				if (panel.detached && !panel.fx.activeSelf) panel.fx.SetActive(true);
+				if (panel.material != null && panel.view != null && panel.material.mainTexture != panel.view) panel.material.mainTexture = panel.view;
+			}
+
+			bool carried = UpdateMirrorGrab(leftHand, rightHand, room);
+
+			// what the right hand points at: the nearest box under the pointer, its picture or its X
+			Panel pointed = null;
+			Vector3 local = Vector3.zero;
+			bool byLine = false, onClose = false;
+			float depth = -1, nearest = float.MaxValue;
+			if (!carried && rightHand != null)
+			{
+				foreach (Panel panel in m_panels)
 				{
-					m_closeWasPressed = true;
+					if (!panel.fx.activeInHierarchy) continue;
+					if (!PointAt(rightHand, panel.quad, out Vector3 spot, out float spotDepth, out bool spotByLine)) continue;
+					if (!spotByLine && spotDepth <= -HoloReach) continue;
+					bool onPicture = Mathf.Abs(spot.x) <= 0.5f && Mathf.Abs(spot.y) <= 0.5f;
+					// the X, in the picture's own measure
+					float w = Mathf.Max(panel.quad.localScale.x, 1e-6f), h = Mathf.Max(panel.quad.localScale.y, 1e-6f), c = panel.closeSize;
+					bool onX = Mathf.Abs(spot.x - (0.5f + c * 0.8f / w)) <= c * 0.75f / w && Mathf.Abs(spot.y - (0.5f - c * 0.5f / h)) <= c * 0.75f / h;
+					if (!onPicture && !onX) continue;
+					float distance = (panel.quad.TransformPoint(spot) - rightHand.transform.position).sqrMagnitude;
+					if (distance >= nearest) continue;
+					nearest = distance;
+					pointed = panel;
+					local = spot;
+					depth = spotDepth;
+					byLine = spotByLine;
+					onClose = onX;
+				}
+			}
+			bool over = pointed != null && !onClose;
+			bool pressing = pointed != null && (TriggerHeld() || (!byLine && depth > -HoloTouch));
+			if (pointed != null) s_overHologramFrame = Time.frameCount; // the trigger and the right stick are ours
+
+			// the X beside the corner puts that flat screen away; the press has to start on the X
+			if (!onClose || pointed != m_closePanel) m_closeArmed = false;
+			m_closePanel = onClose ? pointed : null;
+			if (onClose)
+			{
+				if (!pressing) m_closeArmed = true;
+				else if (m_closeArmed)
+				{
+					m_closeArmed = false;
 					HapticUtils.Light(SteamVR_Input_Sources.RightHand);
-					Utils.Log("Wrist flat screen closed with its X");
-					m_mirrorWanted = false;
-					DockMirror(false);
-					HideMirror();
-					m_signature = null; // the SCREEN page shows it as off
+					Utils.Log("Wrist flat screen closed with its X, " + (m_panels.Count - 1) + " left");
+					if (!pointed.detached) m_mirrorWanted = false;
+					ClosePanel(pointed);
 					return;
 				}
-				m_closeWasPressed = closePressed;
 			}
-			if (m_mirrorMaterial != null && m_mirrorView != null && m_mirrorMaterial.mainTexture != m_mirrorView) m_mirrorMaterial.mainTexture = m_mirrorView;
 
-			// which part of the monitor shows
+			Panel zoomed = over ? pointed : m_grabPanel;
 			float aspect = MirrorHeight / MirrorWidth;
-			float across = Mathf.Min(vrMirrorPixels / Mathf.Max(Screen.width, 1), 1.0f);
-			float up = Mathf.Min(vrMirrorPixels * aspect / Mathf.Max(Screen.height, 1), 1.0f);
-			m_mirrorSize = new Vector2(across, up);
-
-			bool over = false, pressing = false;
-			Vector3 local = Vector3.zero;
-			if (rightHand != null)
+			Vector3 pointer = Input.mousePosition;
+			foreach (Panel panel in m_panels)
 			{
-				// where the hand points, or the fingertip itself once it is close to the picture
-				bool pointed = PointAt(rightHand, m_mirrorQuad, out local, out float depth, out bool byLine);
-				over = !carried && pointed && Mathf.Abs(local.x) <= 0.5f && Mathf.Abs(local.y) <= 0.5f && (byLine || depth > -HoloReach);
-				pressing = over && (TriggerHeld() || (!byLine && depth > -HoloTouch));
-			}
-
-			if (over)
-			{
-				s_overHologramFrame = Time.frameCount;
-
-				// the right stick moves the box over the monitor
-				Vector2 stick = SideStick(SteamVR_Input_Sources.RightHand);
-				if (Mathf.Abs(stick.x) < 0.2f) stick.x = 0;
-				if (Mathf.Abs(stick.y) < 0.2f) stick.y = 0;
-				m_mirrorCentre += new Vector2(stick.x * across, stick.y * up) * (0.9f * Time.unscaledDeltaTime);
-			}
-			if (over || carried)
-			{
-				// the left stick zooms: pushed away for closer, pulled back for more of the monitor
-				s_overMirrorFrame = Time.frameCount;
-				Vector2 zoom = SideStick(SteamVR_Input_Sources.LeftHand);
-				if (Mathf.Abs(zoom.y) > 0.3f && Mathf.Abs(zoom.y) > Mathf.Abs(zoom.x))
+				if (panel == zoomed)
 				{
-					vrMirrorPixels = Mathf.Clamp(vrMirrorPixels * Mathf.Exp(-zoom.y * 1.3f * Time.unscaledDeltaTime), MinMirrorPixels, MaxMirrorPixels);
+					// the left stick zooms: pushed away for closer, pulled back for more of the monitor
+					s_overMirrorFrame = Time.frameCount;
+					Vector2 zoom = SideStick(SteamVR_Input_Sources.LeftHand);
+					if (Mathf.Abs(zoom.y) > 0.3f && Mathf.Abs(zoom.y) > Mathf.Abs(zoom.x))
+					{
+						panel.pixels = Mathf.Clamp(panel.pixels * Mathf.Exp(-zoom.y * 1.3f * Time.unscaledDeltaTime), MinMirrorPixels, MaxMirrorPixels);
+						if (!panel.detached) vrMirrorPixels = panel.pixels;
+					}
 				}
-			}
-			m_mirrorCentre.x = Mathf.Clamp(m_mirrorCentre.x, across * 0.5f, 1.0f - across * 0.5f);
-			m_mirrorCentre.y = Mathf.Clamp(m_mirrorCentre.y, up * 0.5f, 1.0f - up * 0.5f);
-			m_mirrorOrigin = m_mirrorCentre - m_mirrorSize * 0.5f;
 
-			// the real mouse pointer, wherever it is on the part that shows
-			Vector3 mouse = Input.mousePosition;
-			float mouseX = (mouse.x / Mathf.Max(Screen.width, 1) - m_mirrorOrigin.x) / across - 0.5f;
-			float mouseY = (mouse.y / Mathf.Max(Screen.height, 1) - m_mirrorOrigin.y) / up - 0.5f;
-			bool mouseShows = Mathf.Abs(mouseX) <= 0.5f && Mathf.Abs(mouseY) <= 0.5f;
-			if (m_mirrorMouse.gameObject.activeSelf != mouseShows) m_mirrorMouse.gameObject.SetActive(mouseShows);
-			if (mouseShows)
-			{
-				m_mirrorMouse.localPosition = m_mirrorQuad.localPosition + new Vector3(mouseX * m_mirrorQuad.localScale.x, mouseY * m_mirrorQuad.localScale.y, -0.0025f);
+				// which part of the monitor it shows
+				float across = Mathf.Min(panel.pixels / Mathf.Max(Screen.width, 1), 1.0f);
+				float up = Mathf.Min(panel.pixels * aspect / Mathf.Max(Screen.height, 1), 1.0f);
+				panel.size = new Vector2(across, up);
+				if (panel == pointed && over)
+				{
+					// the right stick moves the box over the monitor
+					Vector2 stick = SideStick(SteamVR_Input_Sources.RightHand);
+					if (Mathf.Abs(stick.x) < 0.2f) stick.x = 0;
+					if (Mathf.Abs(stick.y) < 0.2f) stick.y = 0;
+					panel.centre += new Vector2(stick.x * across, stick.y * up) * (0.9f * Time.unscaledDeltaTime);
+				}
+				panel.centre.x = Mathf.Clamp(panel.centre.x, across * 0.5f, 1.0f - across * 0.5f);
+				panel.centre.y = Mathf.Clamp(panel.centre.y, up * 0.5f, 1.0f - up * 0.5f);
+				panel.origin = panel.centre - panel.size * 0.5f;
+
+				// the real mouse pointer, wherever it is on the part that shows
+				float mouseX = (pointer.x / Mathf.Max(Screen.width, 1) - panel.origin.x) / across - 0.5f;
+				float mouseY = (pointer.y / Mathf.Max(Screen.height, 1) - panel.origin.y) / up - 0.5f;
+				bool mouseShows = Mathf.Abs(mouseX) <= 0.5f && Mathf.Abs(mouseY) <= 0.5f;
+				if (panel.mouse.gameObject.activeSelf != mouseShows) panel.mouse.gameObject.SetActive(mouseShows);
+				if (mouseShows) panel.mouse.localPosition = new Vector3(mouseX * panel.quad.localScale.x, mouseY * panel.quad.localScale.y, -0.0025f);
+
+				bool dotShows = panel == pointed && over;
+				if (panel.dot.gameObject.activeSelf != dotShows) panel.dot.gameObject.SetActive(dotShows);
+				panel.close.localScale = Vector3.one * (panel == pointed && onClose ? 1.25f : 1.0f);
 			}
 
-			if (m_mirrorDot.gameObject.activeSelf != over) m_mirrorDot.gameObject.SetActive(over);
 			if (over)
 			{
-				m_mirrorDot.localPosition = m_mirrorQuad.localPosition + new Vector3(local.x * m_mirrorQuad.localScale.x, local.y * m_mirrorQuad.localScale.y, -0.002f);
-				m_mirrorDot.localScale = Vector3.one * (pressing ? 0.0075f : 0.005f);
+				pointed.dot.localPosition = new Vector3(local.x * pointed.quad.localScale.x, local.y * pointed.quad.localScale.y, -0.002f);
+				pointed.dot.localScale = Vector3.one * (pressing ? 0.0075f : 0.005f);
 
-				// the fingertip is the mouse
+				// the pointer is the mouse
 				Vector2 spot = new Vector2(
-					(m_mirrorOrigin.x + (local.x + 0.5f) * across) * Screen.width,
-					(m_mirrorOrigin.y + (local.y + 0.5f) * up) * Screen.height);
+					(pointed.origin.x + (local.x + 0.5f) * pointed.size.x) * Screen.width,
+					(pointed.origin.y + (local.y + 0.5f) * pointed.size.y) * Screen.height);
 				// A press: the pointer is sent to the spot and held there, the button goes down once it has arrived
 				// (a frame later), and it stays still for a moment so a click is a click and not a drag.
 				if (pressing && !m_wasPressing && !m_mouseDown)
@@ -354,9 +456,10 @@ namespace KerbalVR
 				else MoveMouse(m_mouseDownSpot + new Vector2(held > ClickHold * 0.5f ? 1 : 0, 0)); // one pixel of movement while down
 			}
 			else m_pressPending = false;
-			m_wasPressing = pressing;
+			bool pressingPicture = over && pressing;
+			m_wasPressing = pressingPicture;
 
-			if (m_mouseDown && !pressing && Time.unscaledTime - m_mouseDownAt >= ClickHold)
+			if (m_mouseDown && !pressingPicture && Time.unscaledTime - m_mouseDownAt >= ClickHold)
 			{
 				m_mouseDown = false;
 				MouseButton(false);
@@ -365,108 +468,121 @@ namespace KerbalVR
 			}
 		}
 
-		// Gripping the box takes it off the arm; the other grip as well pulls it bigger or smaller; let go near its
-		// place on the arm and it goes back there, anywhere else and it stays where it was left.
-		// Returns true while a hand is holding it.
-		bool UpdateMirrorGrab(Hand rightHand)
+		// Gripping a box takes it off the arm; the other grip as well pulls it bigger or smaller; let go near the
+		// place on the arm and it goes there, anywhere else and it stays where it was left.
+		// Returns true while a hand is holding one.
+		bool UpdateMirrorGrab(Hand leftHand, Hand rightHand, Transform room)
 		{
-			Hand leftHand = InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null;
-			Transform fx = m_mirrorFx.transform;
-			Transform room = m_root.transform.parent != null ? m_root.transform.parent.parent : null; // what the hands move in
-
-			// left behind in a room that is no longer the one the hands are in (inside to outside): back on the arm
-			if (m_mirrorGrabber == null && m_mirrorDetached && (room == null || fx.parent != room)) DockMirror(false);
-
 			bool rightGrip = GripHeld(rightHand), leftGrip = GripHeld(leftHand);
 			bool rightPressed = rightGrip && !m_gripWas[0], leftPressed = leftGrip && !m_gripWas[1];
 			m_gripWas[0] = rightGrip;
 			m_gripWas[1] = leftGrip;
 
-			if (m_mirrorGrabber == null)
+			if (m_grabPanel == null)
 			{
-				// on the arm it rides the left hand, so only the right hand can take it off; left somewhere, either can
+				// the one on the arm rides the left hand, so only the right hand can take it; the others, either hand
 				Hand taker = null;
-				if (rightPressed && NearMirror(rightHand)) taker = rightHand;
-				else if (leftPressed && m_mirrorDetached && NearMirror(leftHand)) taker = leftHand;
-				if (taker == null) return false;
-				m_mirrorGrabber = taker;
-				m_mirrorTwoHands = false;
-				fx.SetParent(taker.transform, true);
-				if (m_mirrorBeam != null) m_mirrorBeam.SetActive(false);
+				Panel taken = null;
+				if (rightPressed) { taken = NearestPanel(rightHand, true); taker = rightHand; }
+				if (taken == null && leftPressed) { taken = NearestPanel(leftHand, false); taker = leftHand; }
+				if (taken == null) return false;
+				m_grabPanel = taken;
+				m_grabHand = taker;
+				m_grabTwoHands = false;
+				if (!taken.detached)
+				{
+					// the arm is free again: the SCREEN page can put a new one there
+					taken.detached = true;
+					m_mirrorWanted = false;
+					m_signature = null;
+				}
+				taken.fx.transform.SetParent(taker.transform, true);
+				if (taken.beam != null) taken.beam.SetActive(false);
 				HapticUtils.Light(taker.handType);
 				return true;
 			}
 
-			Hand other = m_mirrorGrabber == rightHand ? leftHand : rightHand;
-			bool grabberGrip = m_mirrorGrabber == rightHand ? rightGrip : leftGrip;
-			bool otherGrip = m_mirrorGrabber == rightHand ? leftGrip : rightGrip;
+			Transform fx = m_grabPanel.fx.transform;
+			Hand other = m_grabHand == rightHand ? leftHand : rightHand;
+			bool grabberGrip = m_grabHand == rightHand ? rightGrip : leftGrip;
+			bool otherGrip = m_grabHand == rightHand ? leftGrip : rightGrip;
 
-			if (!grabberGrip || !m_mirrorGrabber.gameObject.activeInHierarchy)
+			if (!grabberGrip || m_grabHand == null || !m_grabHand.gameObject.activeInHierarchy)
 			{
 				// let go
-				m_mirrorGrabber = null;
-				m_mirrorTwoHands = false;
-				Vector3 dock = m_root.transform.TransformPoint(m_mirrorDock);
+				Panel panel = m_grabPanel;
+				m_grabPanel = null;
+				m_grabHand = null;
+				m_grabTwoHands = false;
+				Vector3 dock = m_root.transform.TransformPoint(DockPoint());
 				float reach = MirrorDockReach * Mathf.Max(m_root.transform.lossyScale.x, 1e-6f);
-				if (room == null || Vector3.Distance(fx.position, dock) < reach) DockMirror(true);
+				if (Docked() == null && (room == null || Vector3.Distance(fx.position, dock) < reach))
+				{
+					panel.detached = false;
+					m_mirrorWanted = true;
+					fx.SetParent(m_root.transform, false);
+					fx.localPosition = DockPoint();
+					fx.localRotation = Quaternion.identity;
+					fx.localScale = Vector3.one;
+					if (panel.beam != null) panel.beam.SetActive(true);
+					if (m_layer >= 0) Utils.SetLayer(panel.fx, m_layer); // the arm may have changed layer while the box was off it
+					vrMirrorPixels = panel.pixels;
+					HapticUtils.Light(SteamVR_Input_Sources.LeftHand);
+					Utils.Log("Wrist flat screen back on the arm");
+				}
+				else if (room == null) ClosePanel(panel);
 				else
 				{
-					m_mirrorDetached = true;
 					fx.SetParent(room, true);
-					Utils.Log("Wrist flat screen left off the arm, " + fx.localScale.x.ToString("F2") + " times its size");
+					Utils.Log("Wrist flat screen left off the arm, " + PlacedPanels() + " placed");
 				}
+				m_signature = null;
 				return false;
 			}
 
 			// both grips: the distance between the hands is the size
 			if (otherGrip && other != null)
 			{
-				float span = Vector3.Distance(m_mirrorGrabber.transform.position, other.transform.position);
-				if (!m_mirrorTwoHands)
+				float span = Vector3.Distance(m_grabHand.transform.position, other.transform.position);
+				if (!m_grabTwoHands)
 				{
-					m_mirrorTwoHands = true;
-					m_mirrorGrabSpan = Mathf.Max(span, 1e-4f);
-					m_mirrorGrabScale = fx.localScale.x;
+					m_grabTwoHands = true;
+					m_grabSpan = Mathf.Max(span, 1e-4f);
+					m_grabScale = fx.localScale.x;
 				}
 				else
 				{
 					// the size limits are against the wrist computer's own size
 					float unit = fx.localScale.x / Mathf.Max(fx.lossyScale.x, 1e-6f) * Mathf.Max(m_root.transform.lossyScale.x, 1e-6f);
-					float size = Mathf.Clamp(m_mirrorGrabScale * span / m_mirrorGrabSpan, 0.4f * unit, 8.0f * unit);
+					float size = Mathf.Clamp(m_grabScale * span / m_grabSpan, 0.4f * unit, 8.0f * unit);
 					fx.localScale = Vector3.one * size;
 				}
 			}
-			else m_mirrorTwoHands = false;
+			else m_grabTwoHands = false;
 			return true;
 		}
 
-		// within reach of the box's face
-		bool NearMirror(Hand hand)
+		// the box whose face the hand is closest to and within reach of
+		Panel NearestPanel(Hand hand, bool dockedToo)
 		{
-			if (hand == null || m_mirrorQuad == null) return false;
-			Vector3 local = m_mirrorQuad.InverseTransformPoint(hand.transform.position);
-			Vector3 scale = m_mirrorQuad.lossyScale;
-			float x = Mathf.Max(Mathf.Abs(local.x) - 0.5f, 0) * scale.x, y = Mathf.Max(Mathf.Abs(local.y) - 0.5f, 0) * scale.y;
-			float z = Mathf.Abs(local.z) * scale.z;
+			if (hand == null) return null;
+			Panel best = null;
+			float nearest = float.MaxValue;
 			float reach = MirrorGrabReach * Mathf.Max(m_root.transform.lossyScale.x, 1e-6f);
-			return x < reach && y < reach && z < reach * 1.5f;
-		}
-
-		void DockMirror(bool buzz)
-		{
-			m_mirrorDetached = false;
-			m_mirrorGrabber = null;
-			m_mirrorTwoHands = false;
-			if (m_mirrorFx == null) return;
-			Transform fx = m_mirrorFx.transform;
-			fx.SetParent(m_root.transform, false);
-			fx.localPosition = m_mirrorDock;
-			fx.localRotation = Quaternion.identity;
-			fx.localScale = Vector3.one;
-			if (m_mirrorBeam != null) m_mirrorBeam.SetActive(true);
-			if (m_layer >= 0) Utils.SetLayer(m_mirrorFx, m_layer); // the arm may have changed layer while the box was off it
-			if (buzz) HapticUtils.Light(SteamVR_Input_Sources.LeftHand);
-			Utils.Log("Wrist flat screen back on the arm");
+			foreach (Panel panel in m_panels)
+			{
+				if (!panel.fx.activeInHierarchy || (!panel.detached && !dockedToo)) continue;
+				Vector3 local = panel.quad.InverseTransformPoint(hand.transform.position);
+				Vector3 scale = panel.quad.lossyScale;
+				float x = Mathf.Max(Mathf.Abs(local.x) - 0.5f, 0) * scale.x, y = Mathf.Max(Mathf.Abs(local.y) - 0.5f, 0) * scale.y;
+				float z = Mathf.Abs(local.z) * scale.z;
+				if (x >= reach || y >= reach || z >= reach * 1.5f) continue;
+				float distance = x * x + y * y + z * z;
+				if (distance >= nearest) continue;
+				nearest = distance;
+				best = panel;
+			}
+			return best;
 		}
 
 		void HideMirror()
@@ -477,26 +593,42 @@ namespace KerbalVR
 				m_mouseDown = false;
 				MouseButton(false);
 			}
+			m_pressPending = false;
 			StickSet(false);
 			if (m_mirrorCopy != null) StopCoroutine(m_mirrorCopy);
 			m_mirrorCopy = null;
-			if (m_mirrorFx != null) m_mirrorFx.SetActive(false);
+			foreach (Panel panel in m_panels)
+			{
+				if (panel.fx != null) panel.fx.SetActive(false);
+			}
+			m_wipeNow = false;
 			if (m_clearCamera != null) m_clearCamera.enabled = false;
-			if (!m_mirrorKeptMonitor) XRSettings.showDeviceView = m_savedDeviceView;
+			XRSettings.showDeviceView = m_savedDeviceView;
 			Utils.Log("Wrist flat screen off");
 		}
 
 		void DestroyMirror()
 		{
 			if (m_mirrorShowing) HideMirror();
-			if (m_mirrorFx != null) Destroy(m_mirrorFx); // it may be off the arm, outside the wrist computer's own objects
+			for (int i = m_panels.Count - 1; i >= 0; i--) ClosePanel(m_panels[i]); // some may be off the arm, outside the wrist computer's own objects
 			if (m_clearCamera != null) Destroy(m_clearCamera.gameObject);
 			if (m_mirrorFull != null) { m_mirrorFull.Release(); Destroy(m_mirrorFull); }
-			if (m_mirrorView != null) { m_mirrorView.Release(); Destroy(m_mirrorView); }
-			if (m_mirrorMaterial != null) Destroy(m_mirrorMaterial);
+			if (m_monitorKeep != null) { m_monitorKeep.Release(); Destroy(m_monitorKeep); }
 		}
 
-		// Copies the monitor's finished picture every frame, and from it the part that shows.
+		RenderTexture MonitorSized(RenderTexture texture, int width, int height)
+		{
+			if (texture != null && texture.width == width && texture.height == height) return texture;
+			if (texture != null) { texture.Release(); Destroy(texture); }
+			texture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
+			texture.Create();
+			return texture;
+		}
+
+		// Copies the monitor's finished picture, and from it the part each box shows.  The picture copied is the flat
+		// interface alone (windows, toolbar, menus) on a dark background, never the scene.  For the monitor to carry
+		// on showing the game, only the frames that are copied are drawn that way: the frame before is copied whole,
+		// and put back on the monitor straight after the interface has been copied.
 		IEnumerator CopyScreen()
 		{
 			var endOfFrame = new WaitForEndOfFrame();
@@ -506,36 +638,53 @@ namespace KerbalVR
 
 				int width = Screen.width, height = Screen.height;
 				if (width <= 0 || height <= 0) continue;
-				if (Time.unscaledTime - m_mirrorLastCopy < 1.0f / MirrorCopiesPerSecond) continue;
-				m_mirrorLastCopy = Time.unscaledTime;
-				if (m_mirrorFull == null || m_mirrorFull.width != width || m_mirrorFull.height != height)
-				{
-					if (m_mirrorFull != null) { m_mirrorFull.Release(); Destroy(m_mirrorFull); }
-					m_mirrorFull = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32);
-					m_mirrorFull.Create();
-				}
-				if (m_mirrorView == null)
-				{
-					// A picture with no see-through channel: what the monitor leaves in that channel is anyone's guess,
-					// and the hologram's material would use it.
-					RenderTextureFormat format = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGB111110Float)
-						? RenderTextureFormat.RGB111110Float : RenderTextureFormat.RGB565;
-					m_mirrorView = new RenderTexture(MirrorTextureWidth, Mathf.RoundToInt(MirrorTextureWidth * MirrorHeight / MirrorWidth), 0, format);
-					m_mirrorView.filterMode = FilterMode.Bilinear;
-					m_mirrorView.Create();
-				}
-
-				ScreenCapture.CaptureScreenshotIntoRenderTexture(m_mirrorFull);
-
 				// on some graphics systems the copy comes out upside down
 				bool flip = vrMirrorFlip < 0 ? SystemInfo.graphicsUVStartsAtTop : vrMirrorFlip == 1;
-				Vector2 scale = m_mirrorSize, offset = m_mirrorOrigin;
-				if (flip)
+				bool due = Time.unscaledTime - m_mirrorLastCopy >= 1.0f / MirrorCopiesPerSecond;
+
+				if (!m_wipeNow)
 				{
-					scale.y = -m_mirrorSize.y;
-					offset.y = 1.0f - m_mirrorOrigin.y;
+					// a normal frame: remember it, and have the next one drawn with the interface alone
+					if (!due) continue;
+					m_monitorKeep = MonitorSized(m_monitorKeep, width, height);
+					ScreenCapture.CaptureScreenshotIntoRenderTexture(m_monitorKeep);
+					m_haveKeep = true;
+					SetWipe(true);
+					continue;
 				}
-				Graphics.Blit(m_mirrorFull, m_mirrorView, scale, offset);
+
+				if (!m_mirrorKeptMonitor && !due) continue;
+				m_mirrorLastCopy = Time.unscaledTime;
+				m_mirrorFull = MonitorSized(m_mirrorFull, width, height);
+				ScreenCapture.CaptureScreenshotIntoRenderTexture(m_mirrorFull);
+
+				foreach (Panel panel in m_panels)
+				{
+					if (panel.view == null)
+					{
+						// A picture with no see-through channel: what the monitor leaves in that channel is anyone's
+						// guess, and the box's material would use it.
+						RenderTextureFormat format = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.RGB111110Float)
+							? RenderTextureFormat.RGB111110Float : RenderTextureFormat.RGB565;
+						panel.view = new RenderTexture(MirrorTextureWidth, Mathf.RoundToInt(MirrorTextureWidth * MirrorHeight / MirrorWidth), 0, format);
+						panel.view.filterMode = FilterMode.Bilinear;
+						panel.view.Create();
+					}
+					Vector2 scale = panel.size, offset = panel.origin;
+					if (flip)
+					{
+						scale.y = -panel.size.y;
+						offset.y = 1.0f - panel.origin.y;
+					}
+					Graphics.Blit(m_mirrorFull, panel.view, scale, offset);
+				}
+
+				if (m_mirrorKeptMonitor)
+				{
+					// the monitor gets the frame before back, so it never shows the wiped one
+					if (m_haveKeep) Graphics.Blit(m_monitorKeep, (RenderTexture)null, new Vector2(1, flip ? -1 : 1), new Vector2(0, flip ? 1 : 0));
+					SetWipe(false);
+				}
 
 				if (!m_mirrorLogged)
 				{
@@ -545,76 +694,77 @@ namespace KerbalVR
 			}
 		}
 
-		void BuildMirrorFx()
+		// Builds (or rebuilds) a box in its place on the arm.
+		void BuildPanelFx(Panel panel)
 		{
-			if (m_mirrorFx != null) Destroy(m_mirrorFx);
-			m_mirrorDetached = false;
-			m_mirrorGrabber = null;
-			m_mirrorFxSize = vrHologramSize;
+			if (panel.fx != null) Destroy(panel.fx);
+			panel.detached = false;
+			panel.fxSize = vrHologramSize;
 
 			float w = MirrorWidth * vrHologramSize, h = MirrorHeight * vrHologramSize;
 			// everything is placed around the middle of the box, so it can be carried and resized about that point
-			m_mirrorDock = HoloOrigin + new Vector3(0, h * 0.5f, 0);
-			m_mirrorFx = new GameObject("FlatScreen");
-			m_mirrorFx.transform.SetParent(m_root.transform, false);
-			m_mirrorFx.transform.localPosition = m_mirrorDock;
+			Vector3 dock = DockPoint();
+			panel.fx = new GameObject("FlatScreen");
+			panel.fx.transform.SetParent(m_root.transform, false);
+			panel.fx.transform.localPosition = dock;
+			Transform fx = panel.fx.transform;
 			Vector3 centre = Vector3.zero;
 			Vector3 bottom = new Vector3(0, -h * 0.5f, 0);
 
 			// Everything of the flat screen is drawn before the see-through things (queue 2500 and under): with the
 			// deferred renderer, see-through things closer than about 20 cm to the eye are not drawn at all.
-			if (m_mirrorMaterial == null)
+			if (panel.material == null)
 			{
 				FlatAt(HOLO, 2480); // makes sure the shader has been looked up
-				m_mirrorMaterial = new Material(s_flatShader);
-				m_mirrorMaterial.renderQueue = 2460;
+				panel.material = new Material(s_flatShader);
+				panel.material.renderQueue = 2460;
 			}
-			m_mirrorMaterial.mainTexture = m_mirrorView;
-			m_mirrorQuad = FxQuad(m_mirrorFx.transform, centre, w, h, m_mirrorMaterial).transform;
-			BackPlate(m_mirrorFx.transform, centre, w + 0.0012f, h + 0.0012f);
+			panel.material.mainTexture = panel.view;
+			panel.quad = FxQuad(fx, centre, w, h, panel.material).transform;
+			BackPlate(fx, centre, w + 0.0012f, h + 0.0012f);
 
 			Material edge = FlatAt(Alpha(HOLO, 170), 2470);
 			float t = 0.0012f;
-			FxQuad(m_mirrorFx.transform, centre + new Vector3(0, h * 0.5f, -0.0005f), w + t, t, edge);
-			FxQuad(m_mirrorFx.transform, centre + new Vector3(0, -h * 0.5f, -0.0005f), w + t, t, edge);
-			FxQuad(m_mirrorFx.transform, centre + new Vector3(-w * 0.5f, 0, -0.0005f), t, h, edge);
-			FxQuad(m_mirrorFx.transform, centre + new Vector3(w * 0.5f, 0, -0.0005f), t, h, edge);
+			FxQuad(fx, centre + new Vector3(0, h * 0.5f, -0.0005f), w + t, t, edge);
+			FxQuad(fx, centre + new Vector3(0, -h * 0.5f, -0.0005f), w + t, t, edge);
+			FxQuad(fx, centre + new Vector3(-w * 0.5f, 0, -0.0005f), t, h, edge);
+			FxQuad(fx, centre + new Vector3(w * 0.5f, 0, -0.0005f), t, h, edge);
 
-			m_mirrorBeam = new GameObject("Beam");
-			m_mirrorBeam.transform.SetParent(m_mirrorFx.transform, false);
+			panel.beam = new GameObject("Beam");
+			panel.beam.transform.SetParent(fx, false);
 			var mesh = new Mesh { name = "KVR_MirrorBeam" };
-			mesh.vertices = new[] { HoloEmitter - m_mirrorDock, bottom + new Vector3(-w * 0.5f, 0, 0), bottom + new Vector3(w * 0.5f, 0, 0) };
+			mesh.vertices = new[] { HoloEmitter - dock, bottom + new Vector3(-w * 0.5f, 0, 0), bottom + new Vector3(w * 0.5f, 0, 0) };
 			mesh.uv = new[] { new Vector2(0.5f, 0), new Vector2(0, 1), new Vector2(1, 1) };
 			mesh.triangles = new[] { 0, 1, 2, 0, 2, 1 };
 			mesh.RecalculateBounds();
-			m_mirrorBeam.AddComponent<MeshFilter>().sharedMesh = mesh;
-			var beamRenderer = m_mirrorBeam.AddComponent<MeshRenderer>();
+			panel.beam.AddComponent<MeshFilter>().sharedMesh = mesh;
+			var beamRenderer = panel.beam.AddComponent<MeshRenderer>();
 			beamRenderer.sharedMaterial = FlatAt(Alpha(HOLO, 40), 2456);
 			beamRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			beamRenderer.receiveShadows = false;
 
-			m_mirrorDot = FxQuad(m_mirrorFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, 2480)).transform;
-			m_mirrorDot.gameObject.SetActive(false);
+			panel.dot = FxQuad(fx, centre, 0.005f, 0.005f, FlatAt(HOLO, 2480)).transform;
+			panel.dot.gameObject.SetActive(false);
 
 			// a little X just outside the top right corner, to put the flat screen away
-			m_mirrorCloseSize = 0.02f * vrHologramSize;
+			panel.closeSize = 0.02f * vrHologramSize;
 			var close = new GameObject("Close");
-			close.transform.SetParent(m_mirrorFx.transform, false);
-			close.transform.localPosition = new Vector3(w * 0.5f + m_mirrorCloseSize * 0.8f, h * 0.5f - m_mirrorCloseSize * 0.5f, 0);
-			m_mirrorClose = close.transform;
-			float c = m_mirrorCloseSize;
-			BackPlate(m_mirrorClose, Vector3.zero, c, c);
-			FxQuad(m_mirrorClose, new Vector3(0, c * 0.5f, 0), c + t, t, edge);
-			FxQuad(m_mirrorClose, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
-			FxQuad(m_mirrorClose, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
-			FxQuad(m_mirrorClose, new Vector3(c * 0.5f, 0, 0), t, c, edge);
+			close.transform.SetParent(fx, false);
+			float c = panel.closeSize;
+			close.transform.localPosition = new Vector3(w * 0.5f + c * 0.8f, h * 0.5f - c * 0.5f, 0);
+			panel.close = close.transform;
+			BackPlate(panel.close, Vector3.zero, c, c);
+			FxQuad(panel.close, new Vector3(0, c * 0.5f, 0), c + t, t, edge);
+			FxQuad(panel.close, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
+			FxQuad(panel.close, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
+			FxQuad(panel.close, new Vector3(c * 0.5f, 0, 0), t, c, edge);
 			Material cross = FlatAt(ORANGE, 2472);
-			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
-			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
+			FxQuad(panel.close, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
+			FxQuad(panel.close, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
 
 			// the real mouse pointer: a small white arrow with its tip on the spot
 			var arrow = new GameObject("Mouse");
-			arrow.transform.SetParent(m_mirrorFx.transform, false);
+			arrow.transform.SetParent(fx, false);
 			var arrowMesh = new Mesh { name = "KVR_MirrorMouse" };
 			float a = 0.009f * vrHologramSize;
 			arrowMesh.vertices = new[] { Vector3.zero, new Vector3(0, -a, 0), new Vector3(a * 0.28f, -a * 0.72f, 0), new Vector3(a * 0.7f, -a * 0.7f, 0) };
@@ -626,30 +776,45 @@ namespace KerbalVR
 			arrowRenderer.sharedMaterial = FlatAt(TXT, 2485);
 			arrowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			arrowRenderer.receiveShadows = false;
-			m_mirrorMouse = arrow.transform;
+			panel.mouse = arrow.transform;
 			arrow.SetActive(false);
 
-			if (m_layer >= 0) Utils.SetLayer(m_mirrorFx, m_layer);
+			if (m_layer >= 0) Utils.SetLayer(panel.fx, m_layer);
+		}
+
+		// what the SCREEN page shows of the flat screens
+		string MirrorState()
+		{
+			return (m_mirrorWanted ? "1" : "0") + m_panels.Count + (vrMirrorKeepMonitor ? "k" : "d");
 		}
 
 		// The SCREEN page: the flat screen on and off, how much of the monitor fits in the box, and where to look.
 		void BuildScreenPage()
 		{
-			Button(22, 82, 448, 150, "FLAT SCREEN", m_mirrorWanted ? "ON" : "OFF", m_mirrorWanted ? CYAN : DIM, m_mirrorWanted, true, () => m_mirrorWanted = !m_mirrorWanted);
+			int placed = PlacedPanels();
+			bool room = m_panels.Count < MaxPanels || m_mirrorWanted;
+			Button(22, 82, 218, 150, placed > 0 && !m_mirrorWanted ? "NEW SCREEN" : "FLAT SCREEN", m_mirrorWanted ? "ON" : (room ? "OFF" : "no more"), m_mirrorWanted ? CYAN : DIM, m_mirrorWanted, room, () => m_mirrorWanted = !m_mirrorWanted);
+			Button(252, 82, 218, 150, "PUT AWAY", placed == 0 ? "none placed" : placed + " placed", DIM, false, placed > 0, () =>
+			{
+				for (int i = m_panels.Count - 1; i >= 0; i--)
+				{
+					if (m_panels[i].detached && m_panels[i] != m_grabPanel) ClosePanel(m_panels[i]);
+				}
+			});
 			Label(m_content, 22, 240, 448, 22, "Toolbar and mod windows, above the wrist", DIM, TextAlignmentOptions.Center, 4);
 
-			Button(22, 274, 218, 110, "SMALLER", "see more", DIM, false, true, () => vrMirrorPixels = Mathf.Clamp(vrMirrorPixels * 1.25f, MinMirrorPixels, MaxMirrorPixels));
-			Button(252, 274, 218, 110, "BIGGER", "see less", DIM, false, true, () => vrMirrorPixels = Mathf.Clamp(vrMirrorPixels / 1.25f, MinMirrorPixels, MaxMirrorPixels));
+			Button(22, 274, 218, 110, "SMALLER", "see more", DIM, false, true, () => ZoomDocked(1.25f));
+			Button(252, 274, 218, 110, "BIGGER", "see less", DIM, false, true, () => ZoomDocked(1.0f / 1.25f));
 			Button(22, 396, 218, 80, "TURN OVER", "", DIM, false, true, () =>
 			{
 				bool flipped = vrMirrorFlip < 0 ? SystemInfo.graphicsUVStartsAtTop : vrMirrorFlip == 1;
 				vrMirrorFlip = flipped ? 0 : 1;
 			});
-			Button(252, 396, 218, 80, "MONITOR", vrMirrorKeepMonitor ? "shows the game" : "dark, cleaner copy", vrMirrorKeepMonitor ? CYAN : DIM, false, true, () => vrMirrorKeepMonitor = !vrMirrorKeepMonitor);
+			Button(252, 396, 218, 80, "MONITOR", vrMirrorKeepMonitor ? "shows the game" : "dark", vrMirrorKeepMonitor ? CYAN : DIM, false, true, () => vrMirrorKeepMonitor = !vrMirrorKeepMonitor);
 			Label(m_content, 22, 488, 448, 20, "Point: mouse.  Trigger: click.  Right stick: move.", DIM, TextAlignmentOptions.Center, 4);
 			Label(m_content, 22, 514, 448, 20, "Left stick: zoom.  Grip: take it off the arm.  X: close.", DIM, TextAlignmentOptions.Center, 4);
 
-			// jump the box to a part of the monitor
+			// jump the box on the arm to a part of the monitor
 			string[] names = { "TOP LEFT", "TOP", "TOP RIGHT", "LEFT", "MIDDLE", "RIGHT", "BOTTOM LEFT", "BOTTOM", "BOTTOM RIGHT" };
 			const float bx = 494, by = 82, bw = 162, bh = 148, gap = 11;
 			for (int i = 0; i < 9; i++)
@@ -658,10 +823,21 @@ namespace KerbalVR
 				Vector2 centre = new Vector2(column * 0.5f, 1.0f - row * 0.5f);
 				Button(bx + column * (bw + gap), by + row * (bh + gap), bw, bh, names[i], "", DIM, false, true, () =>
 				{
-					m_mirrorCentre = centre;
+					m_mirrorJump = centre;
+					m_mirrorJumpSet = true;
 					m_mirrorWanted = true;
 				});
 			}
+		}
+
+		Vector2 m_mirrorJump;
+		bool m_mirrorJumpSet;
+
+		void ZoomDocked(float factor)
+		{
+			vrMirrorPixels = Mathf.Clamp(vrMirrorPixels * factor, MinMirrorPixels, MaxMirrorPixels);
+			Panel docked = Docked();
+			if (docked != null) docked.pixels = vrMirrorPixels;
 		}
 
 		#region The APPS page
