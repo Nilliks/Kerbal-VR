@@ -187,6 +187,7 @@ namespace KerbalVR
 		[DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out ScreenRect rect);
 		[DllImport("user32.dll")] static extern IntPtr WindowFromPoint(ScreenPoint point);
 		[DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+		[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int max);
 		const uint MouseLeftDown = 0x0002, MouseLeftUp = 0x0004, RootWindow = 2;
 		static bool s_mouseFailed;
 		static IntPtr s_gameWindow;
@@ -228,6 +229,23 @@ namespace KerbalVR
 			IntPtr top = WindowFromPoint(point);
 			return top == s_gameWindow || GetAncestor(top, RootWindow) == s_gameWindow;
 		}
+
+		// The title of whatever window lies over that spot of the game's picture on the monitor; empty when it can't be told.
+		static string WindowOver(Vector2 spot)
+		{
+			try
+			{
+				if (s_mouseFailed || !ToDesktop(spot, out ScreenPoint point)) return "";
+				IntPtr top = WindowFromPoint(point);
+				if (top == IntPtr.Zero) return "";
+				IntPtr root = GetAncestor(top, RootWindow);
+				var title = new StringBuilder(128);
+				GetWindowTextW(root != IntPtr.Zero ? root : top, title, title.Capacity);
+				return title.ToString();
+			}
+			catch (Exception) { return ""; }
+		}
+		float m_coveredToldAt = -100;
 
 		static bool MouseIsSafe(Vector2 spot)
 		{
@@ -612,6 +630,16 @@ namespace KerbalVR
 							m_pressRefusedUntil = Time.unscaledTime + 0.6f;
 							Utils.Log("Wrist flat screen press not sent at " + m_mouseDownSpot.x.ToString("F0") + "," + m_mouseDownSpot.y.ToString("F0") + " of " + Screen.width + "x" + Screen.height
 								+ ": the game's window is " + (s_gameWindow == IntPtr.Zero ? "not known yet" : "not on top there") + ", focused " + Application.isFocused);
+							if (s_gameWindow != IntPtr.Zero)
+							{
+								string covering = WindowOver(m_mouseDownSpot);
+								Utils.Log("Wrist flat screen: the window over that spot is \"" + covering + "\"");
+								if (Time.unscaledTime - m_coveredToldAt > 5.0f)
+								{
+									m_coveredToldAt = Time.unscaledTime;
+									ScreenMessages.PostScreenMessage("Another window is covering KSP on your monitor" + (covering.Length > 0 ? " (" + covering + ")" : "") + ", so the press was not sent", 4.0f, ScreenMessageStyle.UPPER_CENTER);
+								}
+							}
 						}
 					}
 				}

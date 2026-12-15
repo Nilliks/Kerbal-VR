@@ -440,7 +440,12 @@ namespace KerbalVR
 					m_holoCloseArmed = false;
 					HapticUtils.Light(SteamVR_Input_Sources.RightHand);
 					var menus = UIPartActionController.Instance;
-					if (menus != null) menus.Deselect(false);
+					if (menus != null)
+					{
+						UnpinMenus(menus);
+						menus.Deselect(false);
+					}
+					MenuClosedByXFrame = Time.frameCount;
 					Utils.Log("Wrist part menu closed with its X");
 				}
 			}
@@ -743,6 +748,31 @@ namespace KerbalVR
 			m_scrollThumb = FxQuad(fx, Vector3.zero, 0.0025f, 1, FlatAt(CYAN, Order(3013, 2472))).transform;
 
 			if (m_layer >= 0) Utils.SetLayer(m_holoFrame.gameObject, m_layer);
+		}
+
+		/// <summary>The frame in which the X last closed the part menus (the trigger may still be held then).</summary>
+		internal static int MenuClosedByXFrame = -10;
+
+		// The game leaves pinned menus open when asked to close them all; the X closes those too.
+		static void UnpinMenus(UIPartActionController controller)
+		{
+			try
+			{
+				const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+				for (int i = 0; i < controller.windows.Count; i++)
+				{
+					UIPartActionWindow window = controller.windows[i];
+					if (window == null) continue;
+					foreach (string name in new[] { "Pinned", "pinned" })
+					{
+						var property = typeof(UIPartActionWindow).GetProperty(name, any);
+						if (property != null && property.PropertyType == typeof(bool) && property.CanWrite) { property.SetValue(window, false, null); break; }
+						var field = typeof(UIPartActionWindow).GetField(name, any);
+						if (field != null && field.FieldType == typeof(bool)) { field.SetValue(window, false); break; }
+					}
+				}
+			}
+			catch (Exception e) { Utils.LogWarning("Wrist part menu can't unpin a menu: " + e.Message); }
 		}
 
 		const float HoloCloseSize = 0.02f; // metres, at hologram size 1
