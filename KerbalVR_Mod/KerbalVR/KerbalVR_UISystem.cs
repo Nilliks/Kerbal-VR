@@ -966,7 +966,7 @@ namespace KerbalVR
 
 		public override bool ShouldActivateModule()
 		{
-			return Core.IsVrRunning && m_hand.UIHand.enabled && !RealMouseInUse && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
+			return Core.IsVrRunning && m_hand.UIHand.enabled && !RealMouseInUse && !KerbalVR_WristComputer.FlatScreenPressing && !VRFingerTipInputModule.Instance.ShouldActivateModule() && !Scene.IsInIVA();
 		}
 
 		protected override void CastRay(out Collider hitCollider, ref PointerEventData pointerData)

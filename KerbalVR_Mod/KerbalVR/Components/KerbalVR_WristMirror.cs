@@ -59,7 +59,7 @@ namespace KerbalVR
 		bool m_savedDeviceView;
 		bool m_mouseDown;
 		float m_mouseDownAt;
-		bool m_pressPending, m_wasPressing, m_mouseSent;
+		bool m_pressPending, m_wasPressing, m_mouseSent, m_mouseFocused;
 		Vector2 m_mouseDownSpot;
 		const float ClickStill = 0.25f; // the pointer holds still this long after a press, so a click is a click and not a drag
 		const float ClickHold = 0.12f;  // and the button stays down at least this long, so every kind of window notices it
@@ -88,6 +88,8 @@ namespace KerbalVR
 		internal static bool FlatScreenPressing => Fresh(s_mousePressFrame);
 		static int s_mousePressFrame = -10;
 		float m_pressRefusedUntil;
+		int m_pressFrames;
+		const int PressWaitFrames = 3; // the game's own mouse handling needs a moving pointer and a frame to itself before it notices a press
 
 		/// <summary>The left stick is zooming the flat screen, so it shouldn't also move the kerbal or the ship.</summary>
 		internal static bool MoveStickCaptured => Fresh(s_overMirrorFrame);
@@ -166,17 +168,24 @@ namespace KerbalVR
 		[DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
 		[DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
 		[DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref ScreenPoint point);
+		[StructLayout(LayoutKind.Sequential)]
+		struct ScreenRect { public int left, top, right, bottom; }
+		[DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out ScreenRect rect);
 		[DllImport("user32.dll")] static extern IntPtr WindowFromPoint(ScreenPoint point);
 		[DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
 		const uint MouseLeftDown = 0x0002, MouseLeftUp = 0x0004, RootWindow = 2;
 		static bool s_mouseFailed;
 		static IntPtr s_gameWindow;
 
-		// The game's own window, learnt while it has the keyboard.
+		// The game's own window, learnt while it has the keyboard (again each time: a change of screen mode can replace it).
 		static void FindGameWindow()
 		{
-			if (s_gameWindow != IntPtr.Zero || s_mouseFailed || !Application.isFocused) return;
-			try { s_gameWindow = GetActiveWindow(); }
+			if (s_mouseFailed || !Application.isFocused) return;
+			try
+			{
+				IntPtr window = GetActiveWindow();
+				if (window != IntPtr.Zero) s_gameWindow = window;
+			}
 			catch (Exception e)
 			{
 				s_mouseFailed = true;
@@ -187,8 +196,12 @@ namespace KerbalVR
 		// A spot in the game's picture (pixels from the bottom left) as a place on the desktop.
 		static bool ToDesktop(Vector2 spot, out ScreenPoint point)
 		{
-			point = new ScreenPoint { x = Mathf.RoundToInt(spot.x), y = Screen.height - 1 - Mathf.RoundToInt(spot.y) };
-			if (s_gameWindow == IntPtr.Zero) return false;
+			point = new ScreenPoint();
+			if (s_gameWindow == IntPtr.Zero || !GetClientRect(s_gameWindow, out ScreenRect client)) return false;
+			if (client.right <= 0 || client.bottom <= 0) return false; // minimised
+			// the window can be another size than the picture, when the game's resolution isn't the monitor's
+			point.x = Mathf.RoundToInt(spot.x * client.right / Mathf.Max(Screen.width, 1));
+			point.y = Mathf.RoundToInt((Screen.height - 1 - spot.y) * client.bottom / Mathf.Max(Screen.height, 1));
 			return ClientToScreen(s_gameWindow, ref point);
 		}
 
@@ -255,7 +268,7 @@ namespace KerbalVR
 		// Returns false when a press was not sent.  Letting go is always sent, so a held button can't get stuck.
 		static bool MouseButton(bool down)
 		{
-			if (s_mouseFailed) return false;
+			if (down && s_mouseFailed) return false;
 			try
 			{
 				if (down && !(GetCursorPos(out ScreenPoint now) && DesktopSpotIsGame(now))) return false;
@@ -409,6 +422,19 @@ namespace KerbalVR
 			Vector3 local = Vector3.zero;
 			bool byLine = false, onClose = false;
 			float depth = -1, nearest = float.MaxValue;
+			if (rightHand != null)
+			{
+				// a flat screen further away than the wrist screen or the part menu the hand points at is behind it
+				if (PointAt(rightHand, m_screen, out Vector3 wristSpot, out _, out _)
+					&& Mathf.Abs(wristSpot.x) <= ScreenW * 0.5f && Mathf.Abs(wristSpot.y) <= ScreenH * 0.5f)
+				{
+					nearest = (m_screen.TransformPoint(wristSpot) - rightHand.transform.position).sqrMagnitude;
+				}
+				if (m_hologramOn && m_holoCanvas != null && FingerOnHologram(rightHand, out Vector3 menuSpot, out _))
+				{
+					nearest = Mathf.Min(nearest, (menuSpot - rightHand.transform.position).sqrMagnitude);
+				}
+			}
 			if (!carried && rightHand != null)
 			{
 				foreach (Panel panel in m_panels)
@@ -515,19 +541,27 @@ namespace KerbalVR
 				if (pressing && !m_wasPressing && !m_mouseDown)
 				{
 					m_pressPending = true;
+					m_pressFrames = 0;
 					m_mouseDownAt = Time.unscaledTime;
 					m_mouseDownSpot = spot;
 				}
 				float held = Time.unscaledTime - m_mouseDownAt;
 				if (m_pressPending)
 				{
-					MoveMouse(m_mouseDownSpot);
-					if (MouseIsAt(m_mouseDownSpot) || held > 0.3f)
+					// Unity changes over to the game's own mouse handling only when the pointer moves, and lets nothing
+					// through in the frame it does.  So the pointer wiggles by a pixel first and the press comes after.
+					m_pressFrames++;
+					bool ready = m_pressFrames >= PressWaitFrames;
+					float wiggle = ready || m_pressFrames % 2 == 0 ? 0 : (m_mouseDownSpot.x > 2 ? -2 : 2);
+					MoveMouse(m_mouseDownSpot + new Vector2(wiggle, 0));
+					bool arrived = ready && MouseIsAt(m_mouseDownSpot);
+					if (arrived || (ready && held > 0.3f))
 					{
 						m_pressPending = false;
 						m_mouseDownAt = Time.unscaledTime;
 						m_mouseDown = true;
-						m_mouseSent = MouseButton(true);
+						m_mouseFocused = Application.isFocused;
+						m_mouseSent = arrived && MouseButton(true); // never where the pointer happens to be instead
 						if (m_mouseSent) HapticUtils.Light(SteamVR_Input_Sources.RightHand);
 						else
 						{
@@ -552,7 +586,7 @@ namespace KerbalVR
 				m_mouseDown = false;
 				MouseButton(false);
 				if (m_mouseSent) Utils.Log("Wrist flat screen click at " + m_mouseDownSpot.x.ToString("F0") + "," + m_mouseDownSpot.y.ToString("F0")
-					+ " of " + Screen.width + "x" + Screen.height + ", held " + (Time.unscaledTime - m_mouseDownAt).ToString("F2") + " s");
+					+ " of " + Screen.width + "x" + Screen.height + ", held " + (Time.unscaledTime - m_mouseDownAt).ToString("F2") + " s" + (m_mouseFocused ? "" : ", the game didn't have the keyboard"));
 			}
 		}
 
