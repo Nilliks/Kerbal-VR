@@ -77,9 +77,10 @@ namespace KerbalVR
 		bool m_closeArmed;
 		readonly bool[] m_gripWas = new bool[2];
 		static int s_overMirrorFrame = -10;
-		static SteamVR_Action_Vector2 s_moveStickAction, s_anyStickAction;
+		static SteamVR_Action_Vector2 s_moveStickAction, s_lookStickAction, s_anyStickAction;
 		bool m_stickSetOn;
 		static SteamVR_Action_Boolean s_gripAction;
+		static bool s_stickFailed, s_gripFailed; // each input fails by itself: a stick that can't be read must not stop the trigger
 		const float MirrorGrabReach = 0.10f; // metres around a box within which a grip takes hold of it
 		const float MirrorDockReach = 0.12f; // metres from the place on the arm within which letting go puts it there
 
@@ -91,7 +92,7 @@ namespace KerbalVR
 		// whichever of the two answers is used.
 		static Vector2 SideStick(SteamVR_Input_Sources side)
 		{
-			if (s_inputFailed) return Vector2.zero;
+			if (s_stickFailed) return Vector2.zero;
 			try
 			{
 				if (s_anyStickAction == null) s_anyStickAction = SteamVR_Input.GetVector2Action("editor", "Move");
@@ -102,12 +103,16 @@ namespace KerbalVR
 					if (s_moveStickAction == null) s_moveStickAction = SteamVR_Input.GetVector2Action("MoveStick");
 					walking = s_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
 				}
-				else walking = Stick();
+				else
+				{
+					if (s_lookStickAction == null) s_lookStickAction = SteamVR_Input.GetVector2Action("LookStick");
+					walking = s_lookStickAction.GetAxis(SteamVR_Input_Sources.Any);
+				}
 				return walking.sqrMagnitude > stick.sqrMagnitude ? walking : stick;
 			}
 			catch (Exception e)
 			{
-				s_inputFailed = true;
+				s_stickFailed = true;
 				Utils.LogWarning("Wrist flat screen can't read the sticks: " + e.Message);
 				return Vector2.zero;
 			}
@@ -123,7 +128,7 @@ namespace KerbalVR
 
 		static bool GripHeld(Hand hand)
 		{
-			if (s_inputFailed || hand == null) return false;
+			if (s_gripFailed || hand == null) return false;
 			try
 			{
 				if (s_gripAction == null) s_gripAction = SteamVR_Input.GetBooleanAction("default", "GrabGrip");
@@ -131,7 +136,7 @@ namespace KerbalVR
 			}
 			catch (Exception e)
 			{
-				s_inputFailed = true;
+				s_gripFailed = true;
 				Utils.LogWarning("Wrist flat screen can't read the grips: " + e.Message);
 				return false;
 			}
@@ -445,6 +450,11 @@ namespace KerbalVR
 					MoveMouse(m_mouseDownSpot);
 					if (Vector2.Distance(Input.mousePosition, m_mouseDownSpot) < 2.5f || held > 0.3f)
 					{
+						if (!MouseIsSafe(Input.mousePosition))
+						{
+							Utils.Log("Wrist flat screen press not sent: game window focused " + Application.isFocused + ", mouse at " + Input.mousePosition.x.ToString("F0") + "," + Input.mousePosition.y.ToString("F0")
+								+ ", wanted " + m_mouseDownSpot.x.ToString("F0") + "," + m_mouseDownSpot.y.ToString("F0") + " of " + Screen.width + "x" + Screen.height);
+						}
 						m_pressPending = false;
 						m_mouseDown = true;
 						m_mouseDownAt = Time.unscaledTime;
