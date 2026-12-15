@@ -846,10 +846,30 @@ namespace KerbalVR
 			UISystem.Instance.PdaCanvasAnchor.gameObject.SetActive(false);
 		}
 
+		// The X on the part menu box is pressed with the trigger, which finger tracking can also report as a pinch.
+		// Once the menu is gone that pinch would count as a call for the menu and open the kerbal's own, so after an
+		// X close no pinch counts until both hands have let go once.
+		static int s_seenXCloseFrame = -10;
+		static bool s_pinchIgnored;
+
+		static bool PinchCounts()
+		{
+			if (KerbalVR_WristComputer.MenuClosedByXFrame != s_seenXCloseFrame)
+			{
+				s_seenXCloseFrame = KerbalVR_WristComputer.MenuClosedByXFrame;
+				if (Time.frameCount - s_seenXCloseFrame < 5) s_pinchIgnored = true;
+			}
+			if (s_pinchIgnored && !InteractionSystem.Instance.LeftHand.UIHand.PinchState && !InteractionSystem.Instance.RightHand.UIHand.PinchState)
+			{
+				s_pinchIgnored = false;
+			}
+			return !s_pinchIgnored;
+		}
+
 		static bool MenuHeld(VRUIHand hand)
 		{
 			// a trigger pulled while pointing at the wrist computer or its hologram is a click there, not a call for the menu
-			return hand.RightClickAction.state || (hand.PinchState && !KerbalVR_WristComputer.OwnsTrigger(hand.GetComponent<Hand>()));
+			return hand.RightClickAction.state || (hand.PinchState && PinchCounts() && !KerbalVR_WristComputer.OwnsTrigger(hand.GetComponent<Hand>()));
 		}
 
 		static bool AnyPartMenuOpen()
