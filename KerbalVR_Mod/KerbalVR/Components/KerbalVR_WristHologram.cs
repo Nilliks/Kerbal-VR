@@ -228,7 +228,7 @@ namespace KerbalVR
 		// The way the hand points: the same line the menu laser is drawn along.
 		static readonly Vector3 PointDirection = Vector3.Normalize(Vector3.forward - Vector3.up);
 		const float PointTouchRange = 0.03f; // metres in front of a face within which the fingertip itself is the pointer
-		const float PointRange = 0.8f;       // metres the pointing line reaches
+		const float PointRange = 3.0f;       // metres the pointing line reaches
 
 		/// <summary>
 		/// Where the hand points on a flat thing that is seen from its -z side.  Close to the face the fingertip itself

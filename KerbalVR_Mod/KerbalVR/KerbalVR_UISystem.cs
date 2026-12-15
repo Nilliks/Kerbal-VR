@@ -794,6 +794,8 @@ namespace KerbalVR
 		public override bool ShouldActivateModule()
 		{
 			if (!Core.IsVrRunning) return false;
+			// the wrist's flat screen is clicking with the real mouse: the game's own mouse module has to take it
+			if (KerbalVR_WristComputer.FlatScreenPressing) return false;
 
 			// temporary - we might eventually want to use fingertips for UI interactions in other scenes or even in IVA (maybe AppCanvas?)
 			if (HighLogic.LoadedSceneIsFlight && !Scene.IsInIVA())
