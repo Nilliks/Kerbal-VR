@@ -796,7 +796,7 @@ namespace KerbalVR
 		// active for as long as a part menu is open, so the menu doesn't need a button held to stay visible.
 		const float ReleaseGraceSeconds = 0.3f;
 		float m_lastHeldTime = -100.0f;
-		bool m_openedOwnMenu;
+		bool m_called; // the menu button went down as a call for a menu, not as a click on the wrist computer
 		bool m_keptShown;
 
 		// Letting go of the button moves the hand a little, and the laser can slip off the part just then
@@ -827,14 +827,11 @@ namespace KerbalVR
 			}
 		}
 
-		// with no menu open, the press shows the kerbal's own
-		void OpenOwnMenu(bool byButton)
+		void OpenOwnMenu()
 		{
 			var eva = Scene.GetKerbalEVA();
 			if (eva == null) return;
 			UIPartActionController.Instance.SelectPart(eva.part, false, false);
-			// releasing the button on nothing would normally close the menus; not the one this press opened
-			m_openedOwnMenu = byButton;
 		}
 
 		/// <summary>The menu stays in view while the real mouse has the input; this puts it away once it is closed.</summary>
@@ -904,18 +901,18 @@ namespace KerbalVR
 		}
 
 		/// <summary>
-		/// Called every frame from the part menu controller.  Releasing the menu button opens the menu of the part
-		/// the laser is on; releasing it on nothing closes the open menus.
+		/// Called every frame from the part menu controller.  Nothing opens while the menu button is held: that is for
+		/// aiming.  Releasing it opens the menu of the part the laser is on; releasing it on nothing closes the open
+		/// menus, or opens the kerbal's own if there were none.
 		/// </summary>
 		internal void HandlePartSelection(UIPartActionController controller)
 		{
 			var uiHand = m_hand.UIHand;
 			bool released = uiHand.RightClickAction.stateUp || (UsePinchAsMouseButton == Mouse.Buttons.Right && uiHand.PinchUp && PinchCounts());
 			if (!released) return;
+			bool called = m_called;
+			m_called = false;
 			if (KerbalVR_WristComputer.OwnsTrigger(m_hand)) return;
-
-			bool openedOwnMenu = m_openedOwnMenu;
-			m_openedOwnMenu = false;
 
 			// the finger is on the menu itself
 			if (IsPointerOverGameObject(-1)) return;
@@ -923,7 +920,7 @@ namespace KerbalVR
 			Part part = AimedPart;
 			if (part == null && m_aimedPart != null && Time.unscaledTime - m_aimedTime < AimGraceSeconds) part = m_aimedPart;
 			m_aimedPart = null;
-			Utils.Log($"Part menu button released on {(part != null ? part.name : "nothing")}, {controller.windows.Count} open, this press opened the kerbal's own: {openedOwnMenu}");
+			Utils.Log($"Part menu button released on {(part != null ? part.name : "nothing")}, {controller.windows.Count} open");
 			if (part != null)
 			{
 				controller.SelectPart(part, false, false);
@@ -933,10 +930,12 @@ namespace KerbalVR
 					ScreenMessages.PostScreenMessage($"{title}: nothing to use from here (too far away?)", 3.0f, ScreenMessageStyle.UPPER_CENTER);
 				}
 			}
-			else if (!openedOwnMenu && uiHand.RightClickAction.stateUp)
+			else if (AnyPartMenuOpen())
 			{
-				controller.Deselect(false);
+				// not for a pinch, which is easily made by accident
+				if (uiHand.RightClickAction.stateUp) controller.Deselect(false);
 			}
+			else if (called) OpenOwnMenu();
 		}
 
 		protected override void Awake()
@@ -1012,11 +1011,7 @@ namespace KerbalVR
 				}
 			}
 
-			// if there are no PAWs open, activate the one for the kerbal
-			if (UIPartActionController.Instance && UIPartActionController.Instance.windows.Count == 0)
-			{
-				OpenOwnMenu(rightHeld || leftHeld);
-			}
+			m_called = rightHeld || leftHeld;
 		}
 
 		public override void DeactivateModule()
@@ -1026,7 +1021,6 @@ namespace KerbalVR
 			HideMenuIfDone();
 			m_hand.UIHand.LaserEnabled = false;
 			if (m_keptShown) Utils.Log("Part menu: the mouse has the input, the menu stays in view");
-			else m_openedOwnMenu = false;
 		}
 
 		public override void Process()
@@ -1042,19 +1036,15 @@ namespace KerbalVR
 				m_PAWFingertipLatched = false;
 			}
 
-			// A press while this module was already running.  The press that started it was dealt with in ActivateModule.
-			if (m_hand.UIHand.RightClickAction.stateDown && UIPartActionController.Instance)
-			{
-				m_openedOwnMenu = false;
-				m_aimedPart = null;
-				if (UIPartActionController.Instance.windows.Count == 0) OpenOwnMenu(true);
-			}
+			// a new press aims afresh
+			if (m_hand.UIHand.RightClickAction.stateDown) m_aimedPart = null;
 
 			base.Process();
 			m_lastPAWFingertipState = m_PAWFingertipState;
 
 			if (MenuHeld(m_hand.UIHand))
 			{
+				m_called = true;
 				Part aimed = AimedPart;
 				if (aimed != null)
 				{

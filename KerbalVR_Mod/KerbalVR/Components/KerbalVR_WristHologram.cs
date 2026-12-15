@@ -354,7 +354,9 @@ namespace KerbalVR
 			s_current = this;
 
 			Canvas canvas = UIMasterController.Instance != null ? UIMasterController.Instance.actionCanvas : null;
-			bool want = vrWristHologram && s_menuOnLeft && s_menuAnchor != null && canvas != null &&
+			// no box while the menu button is held to aim and no menu is open yet
+			var partMenus = UIPartActionController.Instance;
+			bool want = partMenus != null && partMenus.windows.Count > 0 && vrWristHologram && s_menuOnLeft && s_menuAnchor != null && canvas != null &&
 				s_menuAnchor.gameObject.activeInHierarchy &&
 				(s_menuAnchor.parent == leftHand.transform || (m_hologramOn && m_holoFrame != null && s_menuAnchor.parent == m_holoFrame.parent)) &&
 				canvas.transform.parent == s_menuAnchor && canvas.renderMode == RenderMode.WorldSpace;
