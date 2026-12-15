@@ -567,7 +567,8 @@ namespace KerbalVR
 				}
 			}
 
-			Panel zoomed = over ? pointed : m_grabPanel;
+			// only one that is pointed at: while one is just carried, the left stick still walks
+			Panel zoomed = over ? pointed : null;
 			float aspect = MirrorHeight / MirrorWidth;
 			Vector3 pointer = Input.mousePosition;
 			foreach (Panel panel in m_panels)
