@@ -75,7 +75,7 @@ namespace KerbalVR
 		bool PictureMode => vrHologramPicture && !m_holoPictureFailed;
 
 		// a place in the drawing order: after the see-through things as before, or before them in picture mode
-		int Order(int late, int early) { return PictureMode ? early : late; }
+		int Order(int late, int early) { return PictureMode ? Late(early) : late; }
 
 		static int FreeLayer()
 		{
@@ -617,7 +617,7 @@ namespace KerbalVR
 				if (m_holoPictureMaterial == null)
 				{
 					m_holoPictureMaterial = new Material(s_flatShader);
-					m_holoPictureMaterial.renderQueue = 2462;
+					m_holoPictureMaterial.renderQueue = Late(2462);
 				}
 				m_holoPictureMaterial.mainTexture = m_holoPicture;
 				FxQuad(m_holoFx.transform, centre, w, h, m_holoPictureMaterial);

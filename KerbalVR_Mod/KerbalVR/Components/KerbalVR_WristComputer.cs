@@ -32,6 +32,7 @@ namespace KerbalVR
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
 		public static float vrWristBrightness = 1.0f; // screen brightness; the screen glows by itself and isn't darkened by shadow
 		public const float MinBrightness = 0.5f, MaxBrightness = 2.5f;
+		public static bool vrWristLateDraw = true;    // screens are drawn after the game's shadow and haze passes, so shade can't darken them
 		public static float vrWristFaceHead = 45.0f;  // degrees the screen may roll around the arm to face the eyes (0 = fixed to the arm)
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
@@ -53,6 +54,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrWristPredictArm), ref vrWristPredictArm);
 			node.TryGetValue(nameof(vrWristBrightness), ref vrWristBrightness);
 			vrWristBrightness = Mathf.Clamp(vrWristBrightness, MinBrightness, MaxBrightness);
+			node.TryGetValue(nameof(vrWristLateDraw), ref vrWristLateDraw);
 			node.TryGetValue(nameof(vrWristFaceHead), ref vrWristFaceHead);
 			vrWristFaceHead = Mathf.Clamp(vrWristFaceHead, 0.0f, 90.0f);
 			node.TryGetValue(nameof(vrWristArmFollow), ref vrWristArmFollow);
@@ -453,7 +455,7 @@ namespace KerbalVR
 				// The words are drawn before anything see-through.  Otherwise the helmet's glass, which is see-through and
 				// right in front of the eyes, can be drawn first and hide the words when the device is close to the face.
 				m_textMaterial = new Material(m_font.material);
-				m_textMaterial.renderQueue = 2450;
+				m_textMaterial.renderQueue = Late(2450);
 			}
 
 			m_model = new GameObject("Model");
@@ -515,8 +517,18 @@ namespace KerbalVR
 		}
 
 		// queue: the place in the drawing order (see-through things are 3000 and up)
+		// The screens glow by themselves, but anything drawn with the solid things (up to 2500 in the drawing order)
+		// is still darkened afterwards by the passes that lay shadow and haze over the finished solid picture: in
+		// shade the whole screen went nearly black.  So everything self-lit is moved, in the same order, to just
+		// after those passes.
+		static int Late(int queue)
+		{
+			return vrWristLateDraw && queue >= 2400 && queue <= 2500 ? queue + 600 : queue;
+		}
+
 		static Material FlatAt(Color32 colour, int queue)
 		{
+			queue = Late(queue);
 			colour = Lit(colour);
 			long key = ((long)queue << 32) | ((long)colour.a << 24) | ((long)colour.r << 16) | ((long)colour.g << 8) | colour.b;
 			if (s_flat.TryGetValue(key, out Material material) && material != null) return material;

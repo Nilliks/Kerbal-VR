@@ -47,6 +47,18 @@ namespace KerbalVR
 			public Vector2 origin, size;                       // the shown part, 0..1, from the bottom left
 			public float pixels;                               // how many of the monitor's pixels fit across it
 			public bool detached;                              // off the arm: in a hand, or left somewhere
+			public bool pinned;                                // fixed to the ship (or the ground) as a tablet, not carried along with the wearer
+			public Transform pin;                              // the pin button under the X
+			public GameObject pinMark, tablet;                 // the button's lit middle, and the tablet's case
+			public int layer = -1;                             // the layer it was last drawn on
+
+			// how much wider or taller than its base shape it has been pulled
+			public Vector2 Stretch()
+			{
+				Vector3 scale = fx.transform.localScale;
+				float least = Mathf.Max(Mathf.Min(Mathf.Abs(scale.x), Mathf.Abs(scale.y)), 1e-6f);
+				return new Vector2(Mathf.Abs(scale.x) / least, Mathf.Abs(scale.y) / least);
+			}
 		}
 
 		readonly List<Panel> m_panels = new List<Panel>();
@@ -73,8 +85,11 @@ namespace KerbalVR
 		Hand m_grabHand;
 		bool m_grabTwoHands;
 		float m_grabSpan, m_grabScale;
-		Panel m_closePanel;                  // the one whose X is pointed at
+		Panel m_closePanel;                  // the one whose X or pin is pointed at
+		int m_closeButton;                   // 1 = its X, 2 = its pin
 		bool m_closeArmed;
+		Vector2 m_grabSpan2;
+		Vector3 m_grabScale3;
 		readonly bool[] m_gripWas = new bool[2];
 		static int s_overMirrorFrame = -10;
 		static SteamVR_Action_Vector2 s_moveStickAction, s_lookStickAction, s_anyStickAction;
@@ -341,7 +356,9 @@ namespace KerbalVR
 			{
 				Panel panel = m_panels[i];
 				bool lost = panel.fx == null;
-				if (!lost && panel.detached && panel != m_grabPanel && (room == null || panel.fx.transform.parent != room)) lost = true;
+				// (a pinned one stays with what it is pinned to, and goes when that goes)
+				if (!lost && panel.pinned && panel != m_grabPanel && panel.fx.transform.parent == null) lost = true;
+				if (!lost && panel.detached && !panel.pinned && panel != m_grabPanel && (room == null || panel.fx.transform.parent != room)) lost = true;
 				if (lost) ClosePanel(panel);
 			}
 
@@ -421,6 +438,7 @@ namespace KerbalVR
 			Panel pointed = null;
 			Vector3 local = Vector3.zero;
 			bool byLine = false, onClose = false;
+			int button = 0;
 			float depth = -1, nearest = float.MaxValue;
 			if (rightHand != null)
 			{
@@ -439,13 +457,17 @@ namespace KerbalVR
 			{
 				foreach (Panel panel in m_panels)
 				{
-					if (!panel.fx.activeInHierarchy) continue;
+					if (!panel.fx.activeInHierarchy || !SameSpace(panel)) continue;
 					if (!PointAt(rightHand, panel.quad, out Vector3 spot, out float spotDepth, out bool spotByLine)) continue;
 					if (!spotByLine && spotDepth <= -HoloReach) continue;
 					bool onPicture = Mathf.Abs(spot.x) <= 0.5f && Mathf.Abs(spot.y) <= 0.5f;
-					// the X, in the picture's own measure
-					float w = Mathf.Max(panel.quad.localScale.x, 1e-6f), h = Mathf.Max(panel.quad.localScale.y, 1e-6f), c = panel.closeSize;
-					bool onX = Mathf.Abs(spot.x - (0.5f + c * 0.8f / w)) <= c * 0.75f / w && Mathf.Abs(spot.y - (0.5f - c * 0.5f / h)) <= c * 0.75f / h;
+					// the X and the pin under it, in the picture's own measure (they keep their shape when the box is pulled)
+					Vector2 stretch = panel.Stretch();
+					float w = Mathf.Max(panel.quad.localScale.x, 1e-6f) * stretch.x, h = Mathf.Max(panel.quad.localScale.y, 1e-6f) * stretch.y, c = panel.closeSize;
+					bool inColumn = Mathf.Abs(spot.x - (0.5f + c * 0.8f / w)) <= c * 0.75f / w;
+					bool onX = inColumn && Mathf.Abs(spot.y - (0.5f - c * 0.5f / h)) <= c * 0.7f / h;
+					bool onPin = inColumn && !onX && Mathf.Abs(spot.y - (0.5f - c * 1.9f / h)) <= c * 0.7f / h;
+					onX |= onPin;
 					if (!onPicture && !onX) continue;
 					float distance = (panel.quad.TransformPoint(spot) - rightHand.transform.position).sqrMagnitude;
 					if (distance >= nearest) continue;
@@ -455,6 +477,7 @@ namespace KerbalVR
 					depth = spotDepth;
 					byLine = spotByLine;
 					onClose = onX;
+					button = onPin ? 2 : (onX ? 1 : 0);
 				}
 			}
 			bool over = pointed != null && !onClose;
@@ -462,8 +485,9 @@ namespace KerbalVR
 			if (pointed != null) s_overHologramFrame = Time.frameCount; // the trigger and the right stick are ours
 
 			// the X beside the corner puts that flat screen away; the press has to start on the X
-			if (!onClose || pointed != m_closePanel) m_closeArmed = false;
+			if (!onClose || pointed != m_closePanel || button != m_closeButton) m_closeArmed = false;
 			m_closePanel = onClose ? pointed : null;
+			m_closeButton = button;
 			if (onClose)
 			{
 				if (!pressing) m_closeArmed = true;
@@ -471,10 +495,17 @@ namespace KerbalVR
 				{
 					m_closeArmed = false;
 					HapticUtils.Light(SteamVR_Input_Sources.RightHand);
-					Utils.Log("Wrist flat screen closed with its X, " + (m_panels.Count - 1) + " left");
-					if (!pointed.detached) m_mirrorWanted = false;
-					ClosePanel(pointed);
-					return;
+					if (button == 2)
+					{
+						TogglePin(pointed, room);
+					}
+					else
+					{
+						Utils.Log("Wrist flat screen closed with its X, " + (m_panels.Count - 1) + " left");
+						if (!pointed.detached) m_mirrorWanted = false;
+						ClosePanel(pointed);
+						return;
+					}
 				}
 			}
 
@@ -497,7 +528,8 @@ namespace KerbalVR
 
 				// which part of the monitor it shows
 				float across = Mathf.Min(panel.pixels / Mathf.Max(Screen.width, 1), 1.0f);
-				float up = Mathf.Min(panel.pixels * aspect / Mathf.Max(Screen.height, 1), 1.0f);
+				Vector2 pulled = panel.Stretch();
+				float up = Mathf.Min(panel.pixels * aspect * pulled.y / pulled.x / Mathf.Max(Screen.height, 1), 1.0f);
 				panel.size = new Vector2(across, up);
 				if (panel == pointed && over)
 				{
@@ -520,13 +552,23 @@ namespace KerbalVR
 
 				bool dotShows = panel == pointed && over;
 				if (panel.dot.gameObject.activeSelf != dotShows) panel.dot.gameObject.SetActive(dotShows);
-				panel.close.localScale = Vector3.one * (panel == pointed && onClose ? 1.25f : 1.0f);
+				// the buttons, the dot and the arrow keep their own shape whatever shape the box has been pulled into
+				Vector3 keep = new Vector3(1.0f / pulled.x, 1.0f / pulled.y, 1);
+				float qw = panel.quad.localScale.x, qh = panel.quad.localScale.y, cs = panel.closeSize;
+				panel.close.localPosition = new Vector3(qw * 0.5f + cs * 0.8f / pulled.x, qh * 0.5f - cs * 0.5f / pulled.y, 0);
+				panel.pin.localPosition = new Vector3(qw * 0.5f + cs * 0.8f / pulled.x, qh * 0.5f - cs * 1.9f / pulled.y, 0);
+				panel.close.localScale = keep * (panel == pointed && button == 1 ? 1.25f : 1.0f);
+				panel.pin.localScale = keep * (panel == pointed && button == 2 ? 1.25f : 1.0f);
+				panel.mouse.localScale = keep;
+				if (panel.pinMark.activeSelf != panel.pinned) panel.pinMark.SetActive(panel.pinned);
+				if (panel.tablet.activeSelf != panel.pinned) panel.tablet.SetActive(panel.pinned);
 			}
 
 			if (over)
 			{
 				pointed.dot.localPosition = new Vector3(local.x * pointed.quad.localScale.x, local.y * pointed.quad.localScale.y, -0.002f);
-				pointed.dot.localScale = Vector3.one * (pressing ? 0.0075f : 0.005f);
+				Vector2 dotKeep = pointed.Stretch();
+				pointed.dot.localScale = new Vector3(1.0f / dotKeep.x, 1.0f / dotKeep.y, 1) * (pressing ? 0.0075f : 0.005f);
 				bool refused = Time.unscaledTime < m_pressRefusedUntil;
 				Material dotMaterial = FlatAt(refused ? RED : HOLO, 2480);
 				var dotRenderer = pointed.dot.GetComponent<MeshRenderer>();
@@ -646,11 +688,19 @@ namespace KerbalVR
 					fx.localPosition = DockPoint();
 					fx.localRotation = Quaternion.identity;
 					fx.localScale = Vector3.one;
+					panel.pinned = false;
 					if (panel.beam != null) panel.beam.SetActive(true);
 					if (m_layer >= 0) Utils.SetLayer(panel.fx, m_layer); // the arm may have changed layer while the box was off it
 					vrMirrorPixels = panel.pixels;
 					HapticUtils.Light(SteamVR_Input_Sources.LeftHand);
 					Utils.Log("Wrist flat screen back on the arm");
+				}
+				else if (panel.pinned)
+				{
+					// a tablet stays where it is put on the ship
+					Transform anchor = PinAnchor();
+					if (anchor != null) fx.SetParent(anchor, true);
+					else { panel.pinned = false; if (room != null) fx.SetParent(room, true); else ClosePanel(panel); }
 				}
 				else if (room == null) ClosePanel(panel);
 				else
@@ -662,26 +712,106 @@ namespace KerbalVR
 				return false;
 			}
 
-			// both grips: the distance between the hands is the size
+			// Both grips: the hands pull it into shape.  How far apart they are across the box sets its width, and up
+			// and down it its height, each by itself, so it can be made wide or tall to fit a window.
 			if (otherGrip && other != null)
 			{
-				float span = Vector3.Distance(m_grabHand.transform.position, other.transform.position);
+				Vector3 between = other.transform.position - m_grabHand.transform.position;
+				Vector2 span = new Vector2(Mathf.Abs(Vector3.Dot(between, fx.right)), Mathf.Abs(Vector3.Dot(between, fx.up)));
 				if (!m_grabTwoHands)
 				{
 					m_grabTwoHands = true;
-					m_grabSpan = Mathf.Max(span, 1e-4f);
-					m_grabScale = fx.localScale.x;
+					m_grabSpan2 = span;
+					m_grabScale3 = fx.localScale;
 				}
 				else
 				{
 					// the size limits are against the wrist computer's own size
 					float unit = fx.localScale.x / Mathf.Max(fx.lossyScale.x, 1e-6f) * Mathf.Max(m_root.transform.lossyScale.x, 1e-6f);
-					float size = Mathf.Clamp(m_grabScale * span / m_grabSpan, 0.4f * unit, 8.0f * unit);
-					fx.localScale = Vector3.one * size;
+					float least = 0.08f * Mathf.Max(m_grabHand.transform.lossyScale.x, 1e-6f); // hands closer than this along a side leave it alone
+					Vector3 scale = fx.localScale;
+					if (m_grabSpan2.x > least) scale.x = Mathf.Clamp(m_grabScale3.x * span.x / m_grabSpan2.x, 0.3f * unit, 8.0f * unit);
+					if (m_grabSpan2.y > least) scale.y = Mathf.Clamp(m_grabScale3.y * span.y / m_grabSpan2.y, 0.3f * unit, 8.0f * unit);
+					scale.z = Mathf.Min(scale.x, scale.y);
+					fx.localScale = scale;
 				}
 			}
 			else m_grabTwoHands = false;
 			return true;
+		}
+
+		// Drawn by the camera the hands are drawn by: a tablet left inside the ship is not there to point at from outside.
+		bool SameSpace(Panel panel)
+		{
+			return m_layer < 0 || panel.fx.layer == m_layer;
+		}
+
+		// What a tablet is fixed to: inside, the cabin; outside, the nearest part of a ship close by, or else the ground.
+		Transform PinAnchor()
+		{
+			try
+			{
+				if (Scene.IsInIVA())
+				{
+					Kerbal kerbal = CameraManager.Instance != null ? CameraManager.Instance.IVACameraActiveKerbal : null;
+					if (kerbal != null && kerbal.InPart != null && kerbal.InPart.internalModel != null) return kerbal.InPart.internalModel.transform;
+					return null;
+				}
+				Vector3 here = m_root.transform.position;
+				Transform best = null;
+				float nearest = 30.0f * 30.0f;
+				foreach (Vessel vessel in FlightGlobals.VesselsLoaded)
+				{
+					if (vessel == null || vessel.isEVA) continue;
+					foreach (Part part in vessel.parts)
+					{
+						if (part == null) continue;
+						float distance = (part.transform.position - here).sqrMagnitude;
+						if (distance >= nearest) continue;
+						nearest = distance;
+						best = part.transform;
+					}
+				}
+				if (best != null) return best;
+				return FlightGlobals.currentMainBody != null ? FlightGlobals.currentMainBody.transform : null;
+			}
+			catch (Exception e)
+			{
+				Utils.LogWarning("Wrist flat screen found nothing to pin to: " + e.Message);
+				return null;
+			}
+		}
+
+		// The pin under the X: fixes the box where it is as a tablet on the ship, or lets it go along with the wearer again.
+		void TogglePin(Panel panel, Transform room)
+		{
+			Transform fx = panel.fx.transform;
+			if (!panel.pinned)
+			{
+				Transform anchor = PinAnchor();
+				if (anchor == null)
+				{
+					m_pressRefusedUntil = Time.unscaledTime + 0.6f;
+					return;
+				}
+				if (!panel.detached)
+				{
+					// off the arm, which is free for another
+					panel.detached = true;
+					m_mirrorWanted = false;
+					if (panel.beam != null) panel.beam.SetActive(false);
+				}
+				panel.pinned = true;
+				fx.SetParent(anchor, true);
+				Utils.Log("Wrist flat screen pinned as a tablet to " + anchor.name);
+			}
+			else
+			{
+				panel.pinned = false;
+				if (room != null) fx.SetParent(room, true);
+				Utils.Log("Wrist flat screen unpinned");
+			}
+			m_signature = null;
 		}
 
 		// the box whose face the hand is closest to and within reach of
@@ -693,7 +823,7 @@ namespace KerbalVR
 			float reach = MirrorGrabReach * Mathf.Max(m_root.transform.lossyScale.x, 1e-6f);
 			foreach (Panel panel in m_panels)
 			{
-				if (!panel.fx.activeInHierarchy || (!panel.detached && !dockedToo)) continue;
+				if (!panel.fx.activeInHierarchy || !SameSpace(panel) || (!panel.detached && !dockedToo)) continue;
 				Vector3 local = panel.quad.InverseTransformPoint(hand.transform.position);
 				Vector3 scale = panel.quad.lossyScale;
 				float x = Mathf.Max(Mathf.Abs(local.x) - 0.5f, 0) * scale.x, y = Mathf.Max(Mathf.Abs(local.y) - 0.5f, 0) * scale.y;
@@ -839,7 +969,7 @@ namespace KerbalVR
 			{
 				FlatAt(HOLO, 2480); // makes sure the shader has been looked up
 				panel.material = new Material(s_flatShader);
-				panel.material.renderQueue = 2460;
+				panel.material.renderQueue = Late(2460);
 			}
 			panel.material.mainTexture = panel.view;
 			panel.quad = FxQuad(fx, centre, w, h, panel.material).transform;
@@ -884,6 +1014,27 @@ namespace KerbalVR
 			FxQuad(panel.close, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
 			FxQuad(panel.close, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
 
+			// under the X, the pin: fixes the box to the ship as a tablet; its middle lights when pinned
+			var pin = new GameObject("Pin");
+			pin.transform.SetParent(fx, false);
+			pin.transform.localPosition = new Vector3(w * 0.5f + c * 0.8f, h * 0.5f - c * 1.9f, 0);
+			panel.pin = pin.transform;
+			BackPlate(panel.pin, Vector3.zero, c, c);
+			FxQuad(panel.pin, new Vector3(0, c * 0.5f, 0), c + t, t, edge);
+			FxQuad(panel.pin, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
+			FxQuad(panel.pin, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
+			FxQuad(panel.pin, new Vector3(c * 0.5f, 0, 0), t, c, edge);
+			FxQuad(panel.pin, new Vector3(0, 0, -0.0003f), c * 0.34f, c * 0.34f, FlatAt(HOLO, 2472)).transform.localRotation = Quaternion.Euler(0, 0, 45);
+			panel.pinMark = FxQuad(panel.pin, new Vector3(0, 0, -0.0002f), c * 0.8f, c * 0.8f, FlatAt(Alpha(HOLO, 120), 2471));
+			panel.pinMark.SetActive(false);
+
+			// the tablet's case, there when it is pinned: a white shell with a dark face around the picture
+			panel.tablet = new GameObject("Tablet");
+			panel.tablet.transform.SetParent(fx, false);
+			TabletBox(panel.tablet.transform, new Vector3(0, 0, 0.0065f), new Vector3(w + 0.022f, h + 0.022f, 0.009f), new Color32(226, 228, 224, 255));
+			TabletBox(panel.tablet.transform, new Vector3(0, 0, 0.0022f), new Vector3(w + 0.012f, h + 0.012f, 0.0012f), new Color32(24, 28, 34, 255));
+			panel.tablet.SetActive(false);
+
 			// the real mouse pointer: a small white arrow with its tip on the spot
 			var arrow = new GameObject("Mouse");
 			arrow.transform.SetParent(fx, false);
@@ -902,6 +1053,33 @@ namespace KerbalVR
 			arrow.SetActive(false);
 
 			if (m_layer >= 0) Utils.SetLayer(panel.fx, m_layer);
+		}
+
+		static readonly Dictionary<int, Material> s_tabletMaterials = new Dictionary<int, Material>();
+
+		// one solid block of the tablet's case, lit like a part and glowing a little like the wrist computer's case
+		void TabletBox(Transform parent, Vector3 centre, Vector3 size, Color32 colour)
+		{
+			GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+			Collider collider = box.GetComponent<Collider>();
+			if (collider != null) Destroy(collider); // it must not push anything
+			box.name = "Case";
+			box.transform.SetParent(parent, false);
+			box.transform.localPosition = centre;
+			box.transform.localScale = size;
+			int key = (colour.r << 16) | (colour.g << 8) | colour.b;
+			if (!s_tabletMaterials.TryGetValue(key, out Material material) || material == null)
+			{
+				Shader shader = Shader.Find("KSP/Emissive/Diffuse") ?? Shader.Find("KSP/Diffuse");
+				if (shader == null) { Destroy(box); return; }
+				material = new Material(shader);
+				material.mainTexture = Pixel(colour);
+				if (material.HasProperty("_EmissiveColor")) material.SetColor("_EmissiveColor", (Color)colour * CaseGlow);
+				s_tabletMaterials[key] = material;
+			}
+			var renderer = box.GetComponent<MeshRenderer>();
+			renderer.sharedMaterial = material;
+			renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 		}
 
 		// what the SCREEN page shows of the flat screens
@@ -934,7 +1112,7 @@ namespace KerbalVR
 			});
 			Button(252, 396, 218, 80, "MONITOR", vrMirrorKeepMonitor ? "shows the game" : "dark", vrMirrorKeepMonitor ? CYAN : DIM, false, true, () => vrMirrorKeepMonitor = !vrMirrorKeepMonitor);
 			Label(m_content, 22, 488, 448, 20, "Point: mouse.  Trigger: click.  Right stick: move.", DIM, TextAlignmentOptions.Center, 4);
-			Label(m_content, 22, 514, 448, 20, "Left stick: zoom.  Grip: take it off the arm.  X: close.", DIM, TextAlignmentOptions.Center, 4);
+			Label(m_content, 22, 514, 448, 20, "Left stick: zoom.  Grip: take off, both grips: shape.  X: close.  Pin: fix to ship.", DIM, TextAlignmentOptions.Center, 4);
 
 			// jump the box on the arm to a part of the monitor
 			string[] names = { "TOP LEFT", "TOP", "TOP RIGHT", "LEFT", "MIDDLE", "RIGHT", "BOTTOM LEFT", "BOTTOM", "BOTTOM RIGHT" };
@@ -1039,7 +1217,7 @@ namespace KerbalVR
 					{
 						material = new Material(s_flatShader);
 						material.mainTexture = icon;
-						material.renderQueue = 2404;
+						material.renderQueue = Late(2404);
 						s_iconMaterials[icon] = material;
 					}
 					GameObject picture = Quad(m_content, x + (cellW - iconSize) * 0.5f, y + 10, iconSize, iconSize, TXT, 4);
