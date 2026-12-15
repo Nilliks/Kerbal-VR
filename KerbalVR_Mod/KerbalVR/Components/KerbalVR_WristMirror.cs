@@ -61,14 +61,15 @@ namespace KerbalVR
 		Transform m_mirrorMouse;             // the real mouse pointer, drawn on the picture
 		Transform m_mirrorClose;             // the little X beside the top right corner
 		float m_mirrorCloseSize;
-		bool m_closeWasPressed;
+		bool m_closeWasPressed, m_closeArmed;
 		bool m_mirrorDetached;               // left somewhere off the arm
 		Hand m_mirrorGrabber;                // the hand holding it by the grip
 		bool m_mirrorTwoHands;
 		float m_mirrorGrabSpan, m_mirrorGrabScale;
 		readonly bool[] m_gripWas = new bool[2];
 		static int s_overMirrorFrame = -10;
-		static SteamVR_Action_Vector2 s_moveStickAction;
+		static SteamVR_Action_Vector2 s_moveStickAction, s_anyStickAction;
+		bool m_stickSetOn;
 		static SteamVR_Action_Boolean s_gripAction;
 		const float MirrorGrabReach = 0.10f; // metres around the box within which a grip takes hold of it
 		const float MirrorDockReach = 0.12f; // metres from its place on the arm within which letting go puts it back
@@ -76,20 +77,39 @@ namespace KerbalVR
 		/// <summary>The left stick is zooming the flat screen, so it shouldn't also move the kerbal or the ship.</summary>
 		internal static bool MoveStickCaptured => Fresh(s_overMirrorFrame);
 
-		static Vector2 LeftStick()
+		// The walking and looking sticks only answer outside on foot.  The "editor" set's Move is bound to both
+		// sticks and nothing else uses it, so it is switched on while the flat screen shows and read per hand;
+		// whichever of the two answers is used.
+		static Vector2 SideStick(SteamVR_Input_Sources side)
 		{
 			if (s_inputFailed) return Vector2.zero;
 			try
 			{
-				if (s_moveStickAction == null) s_moveStickAction = SteamVR_Input.GetVector2Action("MoveStick");
-				return s_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+				if (s_anyStickAction == null) s_anyStickAction = SteamVR_Input.GetVector2Action("editor", "Move");
+				Vector2 stick = s_anyStickAction != null ? s_anyStickAction.GetAxis(side) : Vector2.zero;
+				Vector2 walking;
+				if (side == SteamVR_Input_Sources.LeftHand)
+				{
+					if (s_moveStickAction == null) s_moveStickAction = SteamVR_Input.GetVector2Action("MoveStick");
+					walking = s_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+				}
+				else walking = Stick();
+				return walking.sqrMagnitude > stick.sqrMagnitude ? walking : stick;
 			}
 			catch (Exception e)
 			{
 				s_inputFailed = true;
-				Utils.LogWarning("Wrist flat screen can't read the left stick: " + e.Message);
+				Utils.LogWarning("Wrist flat screen can't read the sticks: " + e.Message);
 				return Vector2.zero;
 			}
+		}
+
+		void StickSet(bool on)
+		{
+			if (m_stickSetOn == on) return;
+			m_stickSetOn = on;
+			try { KerbalVR.Core.SetActionSetActive("editor", on); }
+			catch (Exception e) { Utils.LogWarning("Wrist flat screen can't switch its stick set: " + e.Message); }
 		}
 
 		static bool GripHeld(Hand hand)
@@ -207,6 +227,7 @@ namespace KerbalVR
 					m_clearCamera.useOcclusionCulling = false;
 				}
 				m_clearCamera.enabled = !m_mirrorKeptMonitor;
+				StickSet(true);
 				m_mirrorCopy = StartCoroutine(CopyScreen());
 				Utils.Log("Wrist flat screen on, monitor " + (m_mirrorKeptMonitor ? "keeps showing the game" : "dark"));
 			}
@@ -219,9 +240,14 @@ namespace KerbalVR
 			if (!carried && rightHand != null && m_mirrorClose != null)
 			{
 				Vector3 tip = m_mirrorFx.transform.InverseTransformPoint(rightHand.FingertipPosition) - m_mirrorClose.localPosition;
+				tip.z *= m_mirrorFx.transform.lossyScale.z; // metres, however big the screen has been pulled
 				float half = m_mirrorCloseSize * 0.75f;
 				bool onClose = Mathf.Abs(tip.x) <= half && Mathf.Abs(tip.y) <= half && tip.z > -HoloReach && tip.z < 0.04f;
-				bool closePressed = onClose && (TriggerHeld() || tip.z > -HoloTouch);
+				// the press has to start on the X: sliding onto it with the trigger already down doesn't count
+				bool closeDown = TriggerHeld() || (onClose && tip.z > -HoloTouch);
+				if (!onClose) m_closeArmed = false;
+				else if (!closeDown) m_closeArmed = true;
+				bool closePressed = onClose && closeDown && m_closeArmed;
 				m_mirrorClose.localScale = Vector3.one * (onClose ? 1.25f : 1.0f);
 				if (onClose) s_overHologramFrame = Time.frameCount; // the trigger is ours
 				if (closePressed && !m_closeWasPressed)
@@ -260,7 +286,7 @@ namespace KerbalVR
 				s_overHologramFrame = Time.frameCount;
 
 				// the right stick moves the box over the monitor
-				Vector2 stick = Stick();
+				Vector2 stick = SideStick(SteamVR_Input_Sources.RightHand);
 				if (Mathf.Abs(stick.x) < 0.2f) stick.x = 0;
 				if (Mathf.Abs(stick.y) < 0.2f) stick.y = 0;
 				m_mirrorCentre += new Vector2(stick.x * across, stick.y * up) * (0.9f * Time.unscaledDeltaTime);
@@ -269,7 +295,7 @@ namespace KerbalVR
 			{
 				// the left stick zooms: pushed away for closer, pulled back for more of the monitor
 				s_overMirrorFrame = Time.frameCount;
-				Vector2 zoom = LeftStick();
+				Vector2 zoom = SideStick(SteamVR_Input_Sources.LeftHand);
 				if (Mathf.Abs(zoom.y) > 0.3f && Mathf.Abs(zoom.y) > Mathf.Abs(zoom.x))
 				{
 					vrMirrorPixels = Mathf.Clamp(vrMirrorPixels * Mathf.Exp(-zoom.y * 1.3f * Time.unscaledDeltaTime), MinMirrorPixels, MaxMirrorPixels);
@@ -435,6 +461,7 @@ namespace KerbalVR
 			fx.localRotation = Quaternion.identity;
 			fx.localScale = Vector3.one;
 			if (m_mirrorBeam != null) m_mirrorBeam.SetActive(true);
+			if (m_layer >= 0) Utils.SetLayer(m_mirrorFx, m_layer); // the arm may have changed layer while the box was off it
 			if (buzz) HapticUtils.Light(SteamVR_Input_Sources.LeftHand);
 			Utils.Log("Wrist flat screen back on the arm");
 		}
@@ -447,6 +474,7 @@ namespace KerbalVR
 				m_mouseDown = false;
 				MouseButton(false);
 			}
+			StickSet(false);
 			if (m_mirrorCopy != null) StopCoroutine(m_mirrorCopy);
 			m_mirrorCopy = null;
 			if (m_mirrorFx != null) m_mirrorFx.SetActive(false);

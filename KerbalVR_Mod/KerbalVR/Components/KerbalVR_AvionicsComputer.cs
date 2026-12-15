@@ -152,8 +152,10 @@ namespace KerbalVR.Components
 			float commandRoll = 0f;
 
 			// get flight stick inputs
+			// while the sticks are working the wrist computer's flat screen they don't also fly the ship
+			bool sticksTaken = KerbalVR_WristComputer.StickCaptured || KerbalVR_WristComputer.MoveStickCaptured;
 			Vector2 stickPos = controlFlightStick.axis;
-			if (controlFlightStick.axis != Vector2.zero)
+			if (!sticksTaken && controlFlightStick.axis != Vector2.zero)
 			{
 				commandPitch = stickPos.y;
 				if (KerbalVR.Configuration.Instance.SwapYawRollControls)
@@ -169,7 +171,7 @@ namespace KerbalVR.Components
 
 			// get yaw stick inputs
 			stickPos = controlYawStick.axis;
-			if (controlYawStick.axis != Vector2.zero)
+			if (!sticksTaken && controlYawStick.axis != Vector2.zero)
 			{
 				if (KerbalVR.Configuration.Instance.SwapYawRollControls)
 				{
@@ -191,7 +193,7 @@ namespace KerbalVR.Components
 			// control via keyboard/gamepad/etc.
 			//
 			stickPos = controlThrottleStick.axis;
-			if (controlThrottleStick.changed)
+			if (!sticksTaken && controlThrottleStick.changed)
 			{
 				commandThrottle += stickPos.y;
 			}
