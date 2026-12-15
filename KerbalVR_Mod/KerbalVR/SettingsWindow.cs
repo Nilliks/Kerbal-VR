@@ -480,6 +480,30 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Compass left / right: {Mathf.RoundToInt(HeadUpDisplay.vrCompassSide * 100)}");
+			float compassSide = Mathf.Round(GUILayout.HorizontalSlider(HeadUpDisplay.vrCompassSide, -1f, 1f) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(compassSide, HeadUpDisplay.vrCompassSide))
+			{
+				HeadUpDisplay.vrCompassSide = compassSide;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Compass down / up: {Mathf.RoundToInt(HeadUpDisplay.vrCompassUp * 100)}");
+			float compassUp = Mathf.Round(GUILayout.HorizontalSlider(HeadUpDisplay.vrCompassUp, -1f, 1f) * 100.0f) / 100.0f;
+			if (!Mathf.Approximately(compassUp, HeadUpDisplay.vrCompassUp))
+			{
+				HeadUpDisplay.vrCompassUp = compassUp;
+				MarkDirty();
+			}
+
+			GUILayout.Label($"Compass size: {Mathf.RoundToInt(HeadUpDisplay.vrCompassSize * 100)}%");
+			float compassSize = Mathf.Round(GUILayout.HorizontalSlider(HeadUpDisplay.vrCompassSize, HeadUpDisplay.MinCompassSize, HeadUpDisplay.MaxCompassSize) * 20.0f) / 20.0f;
+			if (!Mathf.Approximately(compassSize, HeadUpDisplay.vrCompassSize))
+			{
+				HeadUpDisplay.vrCompassSize = compassSize;
+				MarkDirty();
+			}
+
 			bool smoothWalking = WrapToggle(KerbalVR_EvaBody.vrEvaSmoothWalking, " Smooth walking outside (less judder of things close by)");
 			if (smoothWalking != KerbalVR_EvaBody.vrEvaSmoothWalking)
 			{
@@ -845,6 +869,9 @@ namespace KerbalVR
 				values[nameof(HeadUpDisplay.vrHudFuelBar)] = Format(HeadUpDisplay.vrHudFuelBar);
 				values[nameof(HeadUpDisplay.vrHudFollowHead)] = Format(HeadUpDisplay.vrHudFollowHead);
 				values[nameof(HeadUpDisplay.vrHudDistance)] = HeadUpDisplay.vrHudDistance.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(HeadUpDisplay.vrCompassSide)] = HeadUpDisplay.vrCompassSide.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(HeadUpDisplay.vrCompassUp)] = HeadUpDisplay.vrCompassUp.ToString("0.##", CultureInfo.InvariantCulture);
+				values[nameof(HeadUpDisplay.vrCompassSize)] = HeadUpDisplay.vrCompassSize.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
 				values[nameof(KerbalVR_EvaBody.vrEvaInstantJump)] = Format(KerbalVR_EvaBody.vrEvaInstantJump);
