@@ -14,11 +14,11 @@ namespace KerbalVR
 	{
 		// KerbalVRConfig node in settings.cfg
 		public static float vrWorldScale = 1.0f; // above 1 the world looks bigger (you feel smaller)
-		public static float vrHandScale = 1.0f;  // size of the hand models
+		public static float vrHandScale = 0.8f;  // size of the hand models
 		// The same thing, used instead of vrWorldScale while you are outside in first person.  A kerbal's eyes are
 		// only about 0.6 m above the ground, so around 2.5 makes the ground feel as far down as it is for a standing
 		// person, with other kerbals looking person-sized.
-		public static float vrEvaWorldScale = 0.0f; // 0: no separate size, vrWorldScale is used outside too
+		public static float vrEvaWorldScale = 1.25f; // 0: no separate size, vrWorldScale is used outside too
 		public const float MaxEvaWorldScale = 3.5f;
 		static bool evaNow;
 
@@ -29,7 +29,7 @@ namespace KerbalVR
 
 		// Eye height inside the ship, in metres: one for sitting in a seat, one for moving around the cabin unbuckled.
 		// (Outside on foot is KerbalVR_EvaBody.vrEvaExtraHeight.)
-		public static float vrSeatExtraHeight = 0.0f;
+		public static float vrSeatExtraHeight = -0.14f;
 		public static float vrIvaExtraHeight = 0.0f;
 		public const float MinInsideHeight = -0.3f, MaxInsideHeight = 0.5f;
 		static Transform heightAnchor;
