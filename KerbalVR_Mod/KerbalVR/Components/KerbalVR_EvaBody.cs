@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using UnityEngine;
 
 namespace KerbalVR
@@ -29,6 +30,7 @@ namespace KerbalVR
 		public const float MaxExtraHeight = 1.5f;
 		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
 		public static bool vrEvaInstantJump = true;   // the jump happens when the button is pressed, without the crouch first
+		public static bool vrEvaGroundUnderFeetOnly = true; // touching the side of a landed craft does not count as standing on the ground
 		public static bool vrEvaQuickStop = true;     // the kerbal stops when the stick is let go instead of coasting on
 		public static bool vrStockLadderGrab = false; // the sprint button grabs a ladder in reach, for the game's own ladder climbing
 		public static bool vrBoardWithSprint = true;  // at a hatch, the sprint button boards (the B key)
@@ -103,6 +105,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(VRBaseInputModule.vrMouseTakesOver), ref VRBaseInputModule.vrMouseTakesOver);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
+			node.TryGetValue(nameof(vrEvaGroundUnderFeetOnly), ref vrEvaGroundUnderFeetOnly);
 			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
 			node.TryGetValue(nameof(vrLadderGripStock), ref vrLadderGripStock);
 			node.TryGetValue(nameof(vrBoardWithSprint), ref vrBoardWithSprint);
@@ -337,6 +340,28 @@ namespace KerbalVR
 			m_eyeAnchorTurned = false;
 			m_eyeAnchor = null;
 			m_heightNow = 0.0f;
+		}
+
+		// Stock counts a kerbal as standing on the ground while it touches any part of a landed craft, even sideways.
+		// Then it stops the fall on every physics step and allows another jump in mid-air.
+		float m_lastSupport = -1;
+		void OnCollisionStay(Collision collision)
+		{
+			if (!Core.IsVrRunning || m_eva == null) return;
+			Vector3 up = FlightGlobals.getUpAxis(m_eva.transform.position);
+			for (int i = 0; i < collision.contactCount; i++)
+				if (Vector3.Dot(collision.GetContact(i).normal, up) > 0.35f) { m_lastSupport = Time.fixedTime; return; }
+		}
+
+		internal bool OnlyTouchesSideways()
+		{
+			if (!vrEvaGroundUnderFeetOnly || !Core.IsVrRunning || m_eva == null || m_eva.vessel == null || m_eva.vessel.packed || m_eva.vessel.Splashed) return false;
+			Rigidbody body = m_eva.part != null ? m_eva.part.rb : null;
+			if (body == null || m_eva.fsm == null) return false;
+			Vector3 up = FlightGlobals.getUpAxis(m_eva.transform.position);
+			if (m_eva.fsm.CurrentState == m_eva.st_idle_fl && Vector3.Dot(body.velocity, up) > 0.5f) return true;
+			if (m_lastSupport < 0 || body.IsSleeping()) return false;
+			return Time.fixedTime - m_lastSupport > 0.1f;
 		}
 
 		void FixedUpdate()
@@ -822,6 +847,23 @@ namespace KerbalVR
 			Restore();
 			if (m_uprightHooked) { m_uprightHooked = false; Camera.onPreCull -= OnCameraPreCull; }
 			if (m_helmet != null) Destroy(m_helmet);
+		}
+	}
+
+	[HarmonyPatch]
+	class KerbalEVA_SurfaceContact_Patch
+	{
+		static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+		{
+			yield return AccessTools.DeclaredMethod(typeof(KerbalEVA), "SurfaceContact");
+			yield return AccessTools.DeclaredMethod(typeof(KerbalEVA), "SurfaceOrSplashed");
+		}
+
+		static void Postfix(KerbalEVA __instance, ref bool __result)
+		{
+			if (!__result || !Core.IsVrRunning) return;
+			var body = __instance.GetComponent<KerbalVR_EvaBody>();
+			if (body != null && body.OnlyTouchesSideways()) __result = false;
 		}
 	}
 }
