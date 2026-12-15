@@ -386,12 +386,22 @@ namespace KerbalVR
 			// without holding the arm just so.  Only so far, and smoothly.
 			if (vrWristFaceHead > 0.5f && head != null && space != null)
 			{
-				Vector3 arm = rotation * Vector3.right;
+				Vector3 arm = towardHand; // the arm's own line, whatever way the device is turned on it
 				Vector3 outOfScreen = rotation * Vector3.up;
+				outOfScreen -= arm * Vector3.Dot(outOfScreen, arm);
 				Vector3 toHead = space.InverseTransformPoint(head.transform.position) - wrist;
 				toHead -= arm * Vector3.Dot(toHead, arm);
+				// with the head nearly in line with the arm (an arm hanging down) there is no side to turn to: ease off
+				float offLine = toHead.magnitude;
+				float weight = Mathf.Clamp01((offLine - 0.05f) / 0.10f);
 				float wanted = 0;
-				if (toHead.sqrMagnitude > 0.0004f) wanted = Mathf.Clamp(Vector3.SignedAngle(outOfScreen, toHead, arm), -vrWristFaceHead, vrWristFaceHead);
+				if (weight > 0 && outOfScreen.sqrMagnitude > 0.0001f)
+				{
+					float angle = Vector3.SignedAngle(outOfScreen, toHead, arm);
+					// with the head behind the screen the shortest way round flips from side to side: stay on the side it is on
+					if (Mathf.Abs(angle) > 120.0f && Mathf.Abs(m_faceRoll) > 1.0f) angle = Mathf.Sign(m_faceRoll) * Mathf.Abs(angle);
+					wanted = Mathf.Clamp(angle, -vrWristFaceHead, vrWristFaceHead) * weight;
+				}
 				m_faceRoll = Mathf.Lerp(m_faceRoll, wanted, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
 				rotation = Quaternion.AngleAxis(m_faceRoll, arm) * rotation;
 			}
