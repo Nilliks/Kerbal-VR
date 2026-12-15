@@ -91,7 +91,9 @@ namespace KerbalVR
 			running = running && !Scene.IsInIVA();
 
 			ConfigureCanvas(UIMasterController.Instance.actionCanvas, running);
-			ConfigureCanvas(UIMasterController.Instance.dialogCanvas, running);
+			// with the headset off the head, the pause menu and other dialogs go back to the monitor
+			bool dialogsInHand = running && !m_headsetOff;
+			ConfigureCanvas(UIMasterController.Instance.dialogCanvas, dialogsInHand);
 			ConfigureCanvas(UIMasterController.Instance.screenMessageCanvas, running);
 
 #if GUI_ENABLED
@@ -107,13 +109,8 @@ namespace KerbalVR
 			ConfigureHand(InteractionSystem.Instance.LeftHand, running);
 			ConfigureHand(InteractionSystem.Instance.RightHand, running);
 
-			var handheldCanvases = new Canvas[]
-			{
-				UIMasterController.Instance.actionCanvas,
-				UIMasterController.Instance.dialogCanvas,
-			};
-
-			StartCoroutine(ConfigureHandheldCanvases(handheldCanvases, running));
+			StartCoroutine(ConfigureHandheldCanvases(new Canvas[] { UIMasterController.Instance.actionCanvas }, running));
+			StartCoroutine(ConfigureHandheldCanvases(new Canvas[] { UIMasterController.Instance.dialogCanvas }, dialogsInHand));
 			StartCoroutine(ConfigureHeadsUpCanvas(UIMasterController.Instance.screenMessageCanvas, running));
 		}
 
@@ -122,8 +119,49 @@ namespace KerbalVR
 			VRRunningChanged(Core.IsVrRunning);
 		}
 
+		// KerbalVRConfig node in settings.cfg
+		public static bool vrMenusOnMonitorHeadsetOff = true; // headset taken off: pause menu and dialogs show on the monitor, for the mouse
+		const float HeadsetOffDelay = 3.0f;
+		bool m_headsetOff;
+		float m_lastWorn;
+
+		// SteamVR's own idea of whether the headset is in use (it goes idle a few seconds after it stops moving or leaves the head)
+		void UpdateHeadsetOff()
+		{
+			bool off = false;
+			if (vrMenusOnMonitorHeadsetOff && Core.IsVrRunning)
+			{
+				try
+				{
+					var system = OpenVR.System;
+					if (system == null || system.GetTrackedDeviceActivityLevel(OpenVR.k_unTrackedDeviceIndex_Hmd) == EDeviceActivityLevel.k_EDeviceActivityLevel_UserInteraction)
+					{
+						m_lastWorn = Time.unscaledTime;
+					}
+				}
+				catch (Exception)
+				{
+					m_lastWorn = Time.unscaledTime;
+				}
+				off = Time.unscaledTime - m_lastWorn > HeadsetOffDelay;
+			}
+			else
+			{
+				m_lastWorn = Time.unscaledTime;
+			}
+
+			if (off != m_headsetOff)
+			{
+				m_headsetOff = off;
+				Utils.Log(off ? "Headset is not being worn: pause menu and dialogs go to the monitor" : "Headset is in use again: pause menu and dialogs go back to the hand");
+				VRRunningChanged(Core.IsVrRunning);
+			}
+		}
+
 		void LateUpdate()
 		{
+			UpdateHeadsetOff();
+
 			bool anydialogsActive = false;
 			for (int i = 0; i < UIMasterController.Instance.dialogCanvas.gameObject.transform.childCount; ++i)
 			{
@@ -134,7 +172,8 @@ namespace KerbalVR
 				}
 			}
 
-			if (anydialogsActive)
+			// on the monitor the real mouse works them, and the fingertip module must not hold on to the input
+			if (anydialogsActive && !m_headsetOff)
 			{
 				VRFingerTipInputModule.Instance.PushCanvas(UIMasterController.Instance.dialogCanvas);
 			}
