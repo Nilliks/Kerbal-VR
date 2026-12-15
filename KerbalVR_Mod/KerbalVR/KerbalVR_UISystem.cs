@@ -124,6 +124,11 @@ namespace KerbalVR
 		const float HeadsetOffDelay = 3.0f;
 		bool m_headsetOff;
 		float m_lastWorn;
+		public static bool vrEscMenuOnMonitor = true; // the keyboard's Esc key also sends what it opens to the monitor, headset on or off
+		bool m_escapeUsed;
+		float m_escapeTime;
+		bool m_dialogsActive;
+		internal static bool MenusOnMonitor => Instance != null && Instance.m_headsetOff;
 
 		// SteamVR's own idea of whether the headset is in use (it goes idle a few seconds after it stops moving or leaves the head)
 		void UpdateHeadsetOff()
@@ -144,16 +149,30 @@ namespace KerbalVR
 					m_lastWorn = Time.unscaledTime;
 				}
 				off = Time.unscaledTime - m_lastWorn > HeadsetOffDelay;
+
+				// SteamVR doesn't always notice that the headset is off.  The Esc key on the keyboard is pressed by somebody
+				// at the monitor, so what it opens goes there too, at once, and stays there until it is closed.
+				if (vrEscMenuOnMonitor && Input.GetKeyDown(KeyCode.Escape))
+				{
+					m_escapeUsed = true;
+					m_escapeTime = Time.unscaledTime;
+				}
+				else if (m_escapeUsed && !m_dialogsActive && Time.unscaledTime - m_escapeTime > 0.5f)
+				{
+					m_escapeUsed = false;
+				}
+				off = off || m_escapeUsed;
 			}
 			else
 			{
 				m_lastWorn = Time.unscaledTime;
+				m_escapeUsed = false;
 			}
 
 			if (off != m_headsetOff)
 			{
 				m_headsetOff = off;
-				Utils.Log(off ? "Headset is not being worn: pause menu and dialogs go to the monitor" : "Headset is in use again: pause menu and dialogs go back to the hand");
+				Utils.Log(off ? "Pause menu and dialogs go to the monitor: " + (m_escapeUsed ? "Esc key pressed" : "headset is not being worn") : "Pause menu and dialogs go back to the hand");
 				VRRunningChanged(Core.IsVrRunning);
 			}
 		}
@@ -171,6 +190,8 @@ namespace KerbalVR
 					break;
 				}
 			}
+
+			m_dialogsActive = anydialogsActive;
 
 			// on the monitor the real mouse works them, and the fingertip module must not hold on to the input
 			if (anydialogsActive && !m_headsetOff)
@@ -434,6 +455,7 @@ namespace KerbalVR
 			get
 			{
 				if (!vrMouseTakesOver) return false;
+				if (UISystem.MenusOnMonitor) return true; // the menu is on the monitor: the laser must not take the first click away
 				if (s_mouseFrame != Time.frameCount)
 				{
 					s_mouseFrame = Time.frameCount;
