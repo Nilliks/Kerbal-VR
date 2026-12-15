@@ -423,7 +423,8 @@ namespace KerbalVR
 			if (docked != null)
 			{
 				if (!Mathf.Approximately(docked.fxSize, vrHologramSize)) BuildPanelFx(docked);
-				if (docked.fx.activeSelf == m_hologramOn) docked.fx.SetActive(!m_hologramOn);
+				bool menuInPlace = m_hologramOn && !MenuOffArm; // the part menu stands where the docked box does
+				if (docked.fx.activeSelf == menuInPlace) docked.fx.SetActive(!menuInPlace);
 			}
 			foreach (Panel panel in m_panels)
 			{
@@ -643,6 +644,7 @@ namespace KerbalVR
 
 			if (m_grabPanel == null)
 			{
+				if (m_holoGrabHand != null) return false; // the hands are busy with the part menu
 				// the one on the arm rides the left hand, so only the right hand can take it; the others, either hand
 				Hand taker = null;
 				Panel taken = null;

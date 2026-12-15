@@ -174,8 +174,6 @@ namespace KerbalVR
 			if (s_current == this) s_current = null;
 			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
 			try { DestroyHologramPicture(); } catch (Exception e) { Utils.LogWarning("Wrist hologram picture could not be put away: " + e.Message); }
-			if (m_scanMaterial != null) Destroy(m_scanMaterial);
-			if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
 			if (m_root != null) Destroy(m_root);
 			if (m_textMaterial != null) Destroy(m_textMaterial);
 		}
