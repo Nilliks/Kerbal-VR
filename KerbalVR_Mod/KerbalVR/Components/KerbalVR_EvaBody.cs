@@ -30,6 +30,7 @@ namespace KerbalVR
 		public const float MaxExtraHeight = 1.5f;
 		public static bool vrEvaSmoothWalking = true; // the view moves every drawn frame instead of only on physics steps
 		public static bool vrEvaInstantJump = true;   // the jump happens when the button is pressed, without the crouch first
+		public static bool vrEvaInstantMovingJump = true; // also while walking or running (needs vrEvaGroundUnderFeetOnly)
 		public static bool vrEvaGroundUnderFeetOnly = true; // touching the side of a landed craft does not count as standing on the ground
 		public static bool vrEvaQuickStop = true;     // the kerbal stops when the stick is let go instead of coasting on
 		public static bool vrStockLadderGrab = false; // the sprint button grabs a ladder in reach, for the game's own ladder climbing
@@ -106,6 +107,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(UISystem.vrMenusOnMonitorHeadsetOff), ref UISystem.vrMenusOnMonitorHeadsetOff);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
+			node.TryGetValue(nameof(vrEvaInstantMovingJump), ref vrEvaInstantMovingJump);
 			node.TryGetValue(nameof(vrEvaGroundUnderFeetOnly), ref vrEvaGroundUnderFeetOnly);
 			node.TryGetValue(nameof(vrStockLadderGrab), ref vrStockLadderGrab);
 			node.TryGetValue(nameof(vrLadderGripStock), ref vrLadderGripStock);
@@ -370,11 +372,12 @@ namespace KerbalVR
 			if (!m_activeNow || m_eva == null || m_eva.fsm == null) return;
 			KFSMState state = m_eva.fsm.CurrentState;
 
-			// Instant jump: the push comes on the next physics step instead of after the wind-up.  Only for a jump from
-			// standing, which the game gives a wait of exactly 0.2 s; a jump while walking or running keeps the game's
-			// own run-up wait, because cutting that one stopped those jumps from working.
-			if (m_instantJump && state == m_eva.st_jump && m_eva.On_jump_complete != null &&
-				System.Math.Abs(m_eva.On_jump_complete.TimerDuration - 0.2) < 0.001)
+			// Instant jump: the push comes on the next physics step instead of after the wind-up.  A jump from standing
+			// has a wait of exactly 0.2 s; a jump while walking or running has the run-up's length (0.3 s).  Cutting the
+			// second one used to stop those jumps from working; the likely reason is that the game "landed" the kerbal
+			// again while it was still touching the ground on the way up, which vrEvaGroundUnderFeetOnly now prevents.
+			if (m_instantJump && state == m_eva.st_jump && m_eva.On_jump_complete != null && m_eva.On_jump_complete.TimerDuration > 0.0 &&
+				(System.Math.Abs(m_eva.On_jump_complete.TimerDuration - 0.2) < 0.001 || (vrEvaInstantMovingJump && vrEvaGroundUnderFeetOnly)))
 			{
 				m_eva.On_jump_complete.TimerDuration = 0.0;
 			}

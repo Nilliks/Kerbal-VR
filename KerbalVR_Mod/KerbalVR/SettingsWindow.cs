@@ -511,6 +511,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool instantMovingJump = WrapToggle(KerbalVR_EvaBody.vrEvaInstantMovingJump, " Also jump at once while walking or running (untick if those jumps fail)");
+			if (instantMovingJump != KerbalVR_EvaBody.vrEvaInstantMovingJump)
+			{
+				KerbalVR_EvaBody.vrEvaInstantMovingJump = instantMovingJump;
+				MarkDirty();
+			}
+
 			bool groundUnderFeet = WrapToggle(KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly, " Only what is under your feet counts as ground outside (stops floating and repeat jumps beside a craft)");
 			if (groundUnderFeet != KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly)
 			{
@@ -774,6 +781,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
 				values[nameof(KerbalVR_EvaBody.vrEvaInstantJump)] = Format(KerbalVR_EvaBody.vrEvaInstantJump);
+				values[nameof(KerbalVR_EvaBody.vrEvaInstantMovingJump)] = Format(KerbalVR_EvaBody.vrEvaInstantMovingJump);
 				values[nameof(KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly)] = Format(KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly);
 				values[nameof(KerbalVR_EvaBody.vrStockLadderGrab)] = Format(KerbalVR_EvaBody.vrStockLadderGrab);
 				values[nameof(KerbalVR_EvaBody.vrLadderGripStock)] = Format(KerbalVR_EvaBody.vrLadderGripStock);
