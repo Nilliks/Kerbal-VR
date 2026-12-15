@@ -99,7 +99,7 @@ namespace KerbalVR
 				}
 				if (m_holoPicture == null)
 				{
-					m_holoPicture = new RenderTexture(Mathf.RoundToInt(ViewW * HoloPicturePixels), Mathf.RoundToInt(ViewH * HoloPicturePixels), 16, RenderTextureFormat.ARGB32);
+					m_holoPicture = new RenderTexture(Mathf.RoundToInt(ViewW * HoloPicturePixels), Mathf.RoundToInt(ViewH * HoloPicturePixels), 24, RenderTextureFormat.ARGB32); // 24: with stencil, for the menu's own masks
 					m_holoPicture.filterMode = FilterMode.Bilinear;
 					m_holoPicture.Create();
 				}
@@ -155,9 +155,14 @@ namespace KerbalVR
 		void StopHologramPicture(Canvas canvas)
 		{
 			if (m_holoCamera != null) m_holoCamera.enabled = false;
-			if (canvas != null && m_holoCanvasLayer >= 0 && m_holoPictureLayer >= 0 && canvas.gameObject.layer == m_holoPictureLayer)
+			if (canvas != null && m_holoCanvasLayer >= 0 && m_holoPictureLayer >= 0)
 			{
-				Utils.SetLayer(canvas.gameObject, m_holoCanvasLayer);
+				// the menu code may already have moved the canvas itself; everything still on our layer follows it
+				int layer = canvas.gameObject.layer == m_holoPictureLayer ? m_holoCanvasLayer : canvas.gameObject.layer;
+				foreach (Transform item in canvas.GetComponentsInChildren<Transform>(true))
+				{
+					if (item.gameObject.layer == m_holoPictureLayer) item.gameObject.layer = layer;
+				}
 			}
 			m_holoCanvasLayer = -1;
 		}
@@ -238,7 +243,8 @@ namespace KerbalVR
 			tipDepth = tip.z * Mathf.Max(Mathf.Abs(face.lossyScale.z), 1e-7f);
 			local = new Vector3(tip.x, tip.y, 0);
 			byLine = false;
-			if (tipDepth > -PointTouchRange && tipDepth < 0.04f) return true;
+			bool tipNear = tipDepth > -PointTouchRange && tipDepth < 0.04f;
+			if (tipNear) return true;
 
 			Vector3 direction = hand.transform.TransformDirection(PointDirection);
 			Vector3 from = face.InverseTransformPoint(hand.transform.position);
@@ -246,8 +252,11 @@ namespace KerbalVR
 			if (from.z >= 0 || along.z <= 1e-6f) return false; // behind the face, or pointing away from it
 			float metres = -from.z / along.z;
 			if (metres > PointRange * Mathf.Max(hand.transform.lossyScale.x, 1e-6f)) return false;
-			local = from + along * metres;
-			local.z = 0;
+			Vector3 onLine = from + along * metres;
+			onLine.z = 0;
+			// between 3 and 6 cm the spot slides from the fingertip to the line, so it doesn't jump
+			float blend = tipDepth < 0.04f ? Mathf.Clamp01((-tipDepth - PointTouchRange) / PointTouchRange) : 1.0f;
+			local = Vector3.Lerp(local, onLine, blend);
 			byLine = true;
 			return true;
 		}
