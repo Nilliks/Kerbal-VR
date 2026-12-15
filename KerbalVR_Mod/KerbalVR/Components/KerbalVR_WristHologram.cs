@@ -758,18 +758,13 @@ namespace KerbalVR
 		{
 			try
 			{
-				const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
 				for (int i = 0; i < controller.windows.Count; i++)
 				{
 					UIPartActionWindow window = controller.windows[i];
 					if (window == null) continue;
-					foreach (string name in new[] { "Pinned", "pinned" })
-					{
-						var property = typeof(UIPartActionWindow).GetProperty(name, any);
-						if (property != null && property.PropertyType == typeof(bool) && property.CanWrite) { property.SetValue(window, false, null); break; }
-						var field = typeof(UIPartActionWindow).GetField(name, any);
-						if (field != null && field.FieldType == typeof(bool)) { field.SetValue(window, false); break; }
-					}
+					// the game keeps a closed window and shows the same one again later, so its pin button has to go up too
+					if (window.togglePinned != null) window.togglePinned.isOn = false;
+					if (window.Pinned) window.OnPin(false);
 				}
 			}
 			catch (Exception e) { Utils.LogWarning("Wrist part menu can't unpin a menu: " + e.Message); }

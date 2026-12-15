@@ -859,17 +859,21 @@ namespace KerbalVR
 				s_seenXCloseFrame = KerbalVR_WristComputer.MenuClosedByXFrame;
 				if (Time.frameCount - s_seenXCloseFrame < 5) s_pinchIgnored = true;
 			}
-			if (s_pinchIgnored && !InteractionSystem.Instance.LeftHand.UIHand.PinchState && !InteractionSystem.Instance.RightHand.UIHand.PinchState)
+			if (s_pinchIgnored && !Pinching(InteractionSystem.Instance.LeftHand.UIHand) && !Pinching(InteractionSystem.Instance.RightHand.UIHand))
 			{
 				s_pinchIgnored = false;
 			}
 			return !s_pinchIgnored;
 		}
 
+		// held, or let go in this very frame
+		static bool Pinching(VRUIHand hand) => hand.PinchState || hand.PinchUp;
+
 		static bool MenuHeld(VRUIHand hand)
 		{
+			bool pinchCounts = PinchCounts(); // asked every time, also with no pinch: that is when it notices that both hands have let go
 			// a trigger pulled while pointing at the wrist computer or its hologram is a click there, not a call for the menu
-			return hand.RightClickAction.state || (hand.PinchState && PinchCounts() && !KerbalVR_WristComputer.OwnsTrigger(hand.GetComponent<Hand>()));
+			return hand.RightClickAction.state || (hand.PinchState && pinchCounts && !KerbalVR_WristComputer.OwnsTrigger(hand.GetComponent<Hand>()));
 		}
 
 		static bool AnyPartMenuOpen()
@@ -906,7 +910,7 @@ namespace KerbalVR
 		internal void HandlePartSelection(UIPartActionController controller)
 		{
 			var uiHand = m_hand.UIHand;
-			bool released = uiHand.RightClickAction.stateUp || (UsePinchAsMouseButton == Mouse.Buttons.Right && uiHand.PinchUp);
+			bool released = uiHand.RightClickAction.stateUp || (UsePinchAsMouseButton == Mouse.Buttons.Right && uiHand.PinchUp && PinchCounts());
 			if (!released) return;
 			if (KerbalVR_WristComputer.OwnsTrigger(m_hand)) return;
 

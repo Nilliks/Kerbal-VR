@@ -187,6 +187,7 @@ namespace KerbalVR
 		[DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out ScreenRect rect);
 		[DllImport("user32.dll")] static extern IntPtr WindowFromPoint(ScreenPoint point);
 		[DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+		[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int max);
 		[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int max);
 		const uint MouseLeftDown = 0x0002, MouseLeftUp = 0x0004, RootWindow = 2;
 		static bool s_mouseFailed;
@@ -231,14 +232,19 @@ namespace KerbalVR
 		}
 
 		// The title of whatever window lies over that spot of the game's picture on the monitor; empty when it can't be told.
-		static string WindowOver(Vector2 spot)
+		// kind: what sort of window it is.  Only that goes in the log, which people post online; a title can be private.
+		static string WindowOver(Vector2 spot, out string kind)
 		{
+			kind = "";
 			try
 			{
 				if (s_mouseFailed || !ToDesktop(spot, out ScreenPoint point)) return "";
 				IntPtr top = WindowFromPoint(point);
 				if (top == IntPtr.Zero) return "";
 				IntPtr root = GetAncestor(top, RootWindow);
+				var className = new StringBuilder(128);
+				GetClassNameW(root != IntPtr.Zero ? root : top, className, className.Capacity);
+				kind = className.ToString();
 				var title = new StringBuilder(128);
 				GetWindowTextW(root != IntPtr.Zero ? root : top, title, title.Capacity);
 				return title.ToString();
@@ -246,6 +252,40 @@ namespace KerbalVR
 			catch (Exception) { return ""; }
 		}
 		float m_coveredToldAt = -100;
+
+		// A few words across the bottom of a flat screen for a few seconds.  The game's own messages are not drawn in
+		// the headset inside the ship.
+		GameObject m_notice;
+		void ShowNotice(Panel panel, string words)
+		{
+			if (m_notice != null) Destroy(m_notice);
+			if (panel == null || panel.fx == null) return;
+			const float units = 0.0005f; // metres per unit of the lettering
+			float w = MirrorWidth * vrHologramSize, h = 0.036f * vrHologramSize;
+			m_notice = new GameObject("Notice");
+			m_notice.transform.SetParent(panel.fx.transform, false);
+			m_notice.transform.localPosition = new Vector3(0, (-MirrorHeight * vrHologramSize + h) * 0.5f, -0.003f);
+			FxQuad(m_notice.transform, Vector3.zero, w, h, FlatAt(DARK, 2482));
+			var go = new GameObject("Words");
+			go.transform.SetParent(m_notice.transform, false);
+			go.transform.localPosition = new Vector3(0, 0, -0.0005f);
+			go.transform.localScale = Vector3.one * units;
+			var label = go.AddComponent<TextMeshPro>();
+			if (m_font != null) label.font = m_font;
+			label.rectTransform.sizeDelta = new Vector2(w * 0.94f, h * 0.9f) / units;
+			label.alignment = TextAlignmentOptions.Center;
+			label.richText = false; // a window's title is shown as it is
+			label.enableAutoSizing = true;
+			label.fontSizeMin = 40;
+			label.fontSizeMax = 200;
+			label.enableWordWrapping = true;
+			label.overflowMode = TextOverflowModes.Ellipsis;
+			label.color = AMBER;
+			label.text = words;
+			label.fontMaterial.renderQueue = Late(2484); // its own copy of the lettering's material, in front of the strip
+			if (panel.layer >= 0) Utils.SetLayer(m_notice, panel.layer);
+			Destroy(m_notice, 4.0f);
+		}
 
 		static bool MouseIsSafe(Vector2 spot)
 		{
@@ -632,8 +672,9 @@ namespace KerbalVR
 								+ ": the game's window is " + (s_gameWindow == IntPtr.Zero ? "not known yet" : "not on top there") + ", focused " + Application.isFocused);
 							if (s_gameWindow != IntPtr.Zero)
 							{
-								string covering = WindowOver(m_mouseDownSpot);
-								Utils.Log("Wrist flat screen: the window over that spot is \"" + covering + "\"");
+								string covering = WindowOver(m_mouseDownSpot, out string kind);
+								Utils.Log("Wrist flat screen: the window over that spot is of the kind \"" + kind + "\"");
+								ShowNotice(pointed, "Press not sent: another window is covering KSP on your monitor" + (covering.Length > 0 ? "\n" + covering : ""));
 								if (Time.unscaledTime - m_coveredToldAt > 5.0f)
 								{
 									m_coveredToldAt = Time.unscaledTime;
