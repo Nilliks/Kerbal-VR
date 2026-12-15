@@ -177,8 +177,31 @@ namespace KerbalVR
 			}
 		}
 
+		// The flat screen clicks with the real mouse.  In the cockpit the game also hands such a click to whatever
+		// switch or button lies behind that spot of the monitor's picture, so it flipped things in the ship.
+		Camera m_mutedCamera;
+		int m_mutedMask;
+		void UpdatePropMouse()
+		{
+			bool mute = Core.IsVrRunning && InternalModules.VRSwitch.vrSwitchGuard && KerbalVR_WristComputer.FlatScreenPressing;
+			if (mute && m_mutedCamera == null && InternalCamera.Instance != null)
+			{
+				Camera camera = InternalCamera.Instance.GetComponent<Camera>();
+				if (camera == null) return;
+				m_mutedCamera = camera;
+				m_mutedMask = camera.eventMask;
+				camera.eventMask = 0;
+			}
+			else if (!mute && m_mutedCamera != null)
+			{
+				m_mutedCamera.eventMask = m_mutedMask;
+				m_mutedCamera = null;
+			}
+		}
+
 		void LateUpdate()
 		{
+			UpdatePropMouse();
 			UpdateHeadsetOff();
 
 			bool anydialogsActive = false;

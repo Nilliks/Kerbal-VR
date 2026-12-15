@@ -122,6 +122,7 @@ namespace KerbalVR
 
 		public Vector3 FingertipPosition => fingertipCollider.transform.position;
 		public float FingertipRadius => fingertipCollider.collider.radius;
+		internal float FingertipSpeed => fingertipCollider.Speed;
 		public bool FingertipEnabled
 		{
 			get => fingertipCollider.InteractionsEnabled;
