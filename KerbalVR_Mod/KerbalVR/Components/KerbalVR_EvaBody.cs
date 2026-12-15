@@ -103,6 +103,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
 			node.TryGetValue(nameof(VRBaseInputModule.vrMouseTakesOver), ref VRBaseInputModule.vrMouseTakesOver);
+			node.TryGetValue(nameof(UISystem.vrMenusOnMonitorHeadsetOff), ref UISystem.vrMenusOnMonitorHeadsetOff);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrEvaGroundUnderFeetOnly), ref vrEvaGroundUnderFeetOnly);
