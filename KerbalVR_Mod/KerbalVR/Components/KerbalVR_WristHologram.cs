@@ -22,6 +22,7 @@ namespace KerbalVR
 		// KerbalVRConfig node in settings.cfg
 		public static bool vrWristHologram = true;
 		public static float vrHologramSize = 1.0f;
+		public static bool vrHologramPicture = true;  // the menu is drawn into a picture first, so it shows close to the eye
 		public const float MinHologramSize = 0.5f, MaxHologramSize = 2.5f;
 
 		// The box, in the model's metres at size 1 (the model's x runs along the arm, y out of the screen, z away from the wearer)
@@ -57,6 +58,117 @@ namespace KerbalVR
 		int m_holoWindowCount;
 		GameObject m_holoFx;
 		float m_holoFxSize = -1;
+
+		// The menu as a picture.  The game draws its menus with the see-through things, and on a deferred camera those
+		// are not drawn at all closer than about 20 cm to the eye.  So the menu goes on a layer no eye draws, a small
+		// camera of its own draws it into a picture, and the picture is shown in the box before the see-through
+		// things.  The menu itself stays where it was, so pointing and clicking work as before.
+		Camera m_holoCamera;
+		RenderTexture m_holoPicture;
+		Material m_holoPictureMaterial;
+		int m_holoPictureLayer = -1, m_holoCanvasLayer = -1;
+		bool m_holoPictureFailed, m_holoFxPicture;
+		float m_holoNextLayerSweep;
+		const int HoloPicturePixels = 4; // picture pixels per menu unit
+
+		bool PictureMode => vrHologramPicture && !m_holoPictureFailed;
+
+		// a place in the drawing order: after the see-through things as before, or before them in picture mode
+		int Order(int late, int early) { return PictureMode ? early : late; }
+
+		static int FreeLayer()
+		{
+			int used = 0;
+			foreach (Camera camera in Camera.allCameras) used |= camera.cullingMask;
+			foreach (int layer in new[] { 7, 6, 3 })
+			{
+				if ((used & (1 << layer)) == 0) return layer;
+			}
+			return -1;
+		}
+
+		void UpdateHologramPicture(Canvas canvas)
+		{
+			if (!PictureMode) return;
+			try
+			{
+				if (m_holoPictureLayer < 0)
+				{
+					m_holoPictureLayer = FreeLayer();
+					if (m_holoPictureLayer < 0) throw new InvalidOperationException("no drawing layer is free");
+				}
+				if (m_holoPicture == null)
+				{
+					m_holoPicture = new RenderTexture(Mathf.RoundToInt(ViewW * HoloPicturePixels), Mathf.RoundToInt(ViewH * HoloPicturePixels), 16, RenderTextureFormat.ARGB32);
+					m_holoPicture.filterMode = FilterMode.Bilinear;
+					m_holoPicture.Create();
+				}
+				if (m_holoCamera == null)
+				{
+					var go = new GameObject("KVR_WristMenuCamera");
+					m_holoCamera = go.AddComponent<Camera>();
+					m_holoCamera.orthographic = true;
+					m_holoCamera.clearFlags = CameraClearFlags.SolidColor;
+					// a dark solid background: the picture doesn't depend on what the menu's shaders leave in the see-through channel
+					m_holoCamera.backgroundColor = new Color(0.03f, 0.08f, 0.13f, 1.0f);
+					m_holoCamera.renderingPath = RenderingPath.Forward;
+					m_holoCamera.allowHDR = false;
+					m_holoCamera.allowMSAA = false;
+					m_holoCamera.useOcclusionCulling = false;
+					m_holoCamera.stereoTargetEye = StereoTargetEyeMask.None;
+					m_holoCamera.depth = -50;
+					Utils.Log("Wrist hologram draws the menu as a picture, " + m_holoPicture.width + "x" + m_holoPicture.height + ", on layer " + m_holoPictureLayer);
+				}
+				m_holoCamera.cullingMask = 1 << m_holoPictureLayer;
+				m_holoCamera.targetTexture = m_holoPicture;
+				if (!m_holoCamera.enabled) m_holoCamera.enabled = true;
+
+				// straight in front of the box, on the wearer's side, looking at it
+				Transform menu = canvas.transform;
+				float unit = Mathf.Max(Mathf.Abs(menu.lossyScale.y), 1e-7f);
+				m_holoCamera.transform.rotation = Quaternion.LookRotation(menu.forward, menu.up);
+				m_holoCamera.transform.position = menu.TransformPoint(new Vector3(0, ViewH * 0.5f, 0)) - menu.forward * (unit * 400);
+				m_holoCamera.orthographicSize = ViewH * 0.5f * unit;
+				m_holoCamera.aspect = ViewW / ViewH;
+				m_holoCamera.nearClipPlane = unit * 20;
+				m_holoCamera.farClipPlane = unit * 800;
+
+				// new rows and windows arrive on the usual layer, so the menu is swept onto ours now and then
+				if (m_holoCanvasLayer < 0) m_holoCanvasLayer = canvas.gameObject.layer == m_holoPictureLayer ? 0 : canvas.gameObject.layer;
+				if (Time.unscaledTime >= m_holoNextLayerSweep || canvas.gameObject.layer != m_holoPictureLayer)
+				{
+					m_holoNextLayerSweep = Time.unscaledTime + 0.2f;
+					Utils.SetLayer(canvas.gameObject, m_holoPictureLayer);
+				}
+
+				if (m_holoPictureMaterial != null && m_holoPictureMaterial.mainTexture != m_holoPicture) m_holoPictureMaterial.mainTexture = m_holoPicture;
+			}
+			catch (Exception e)
+			{
+				m_holoPictureFailed = true;
+				Utils.LogWarning("Wrist hologram can't draw the menu as a picture, showing it directly: " + e.Message);
+				StopHologramPicture(canvas);
+			}
+		}
+
+		// the menu back on its own layer, drawn by the eyes again
+		void StopHologramPicture(Canvas canvas)
+		{
+			if (m_holoCamera != null) m_holoCamera.enabled = false;
+			if (canvas != null && m_holoCanvasLayer >= 0 && m_holoPictureLayer >= 0 && canvas.gameObject.layer == m_holoPictureLayer)
+			{
+				Utils.SetLayer(canvas.gameObject, m_holoCanvasLayer);
+			}
+			m_holoCanvasLayer = -1;
+		}
+
+		void DestroyHologramPicture()
+		{
+			if (m_holoCamera != null) Destroy(m_holoCamera.gameObject);
+			if (m_holoPicture != null) { m_holoPicture.Release(); Destroy(m_holoPicture); }
+			if (m_holoPictureMaterial != null) Destroy(m_holoPictureMaterial);
+			if (m_plateMaterial != null) Destroy(m_plateMaterial);
+		}
 		Transform m_holoDot;
 		Material m_scanMaterial;
 		float m_holoStarted;
@@ -64,6 +176,7 @@ namespace KerbalVR
 		static void LoadHologram(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrWristHologram), ref vrWristHologram);
+			node.TryGetValue(nameof(vrHologramPicture), ref vrHologramPicture);
 			node.TryGetValue(nameof(vrHologramSize), ref vrHologramSize);
 			vrHologramSize = Mathf.Clamp(vrHologramSize, MinHologramSize, MaxHologramSize);
 		}
@@ -107,6 +220,38 @@ namespace KerbalVR
 
 		#endregion
 
+		// The way the hand points: the same line the menu laser is drawn along.
+		static readonly Vector3 PointDirection = Vector3.Normalize(Vector3.forward - Vector3.up);
+		const float PointTouchRange = 0.03f; // metres in front of a face within which the fingertip itself is the pointer
+		const float PointRange = 0.8f;       // metres the pointing line reaches
+
+		/// <summary>
+		/// Where the hand points on a flat thing that is seen from its -z side.  Close to the face the fingertip itself
+		/// is the pointer; further away it is where the line from the hand, along the way the hand points, meets the
+		/// face, so turning the wrist moves it as well as moving the arm.
+		/// local: the spot in the thing's own coordinates.  tipDepth: the fingertip's distance from the face in
+		/// metres, negative in front.  byLine: the spot came from the pointing line.
+		/// </summary>
+		static bool PointAt(Hand hand, Transform face, out Vector3 local, out float tipDepth, out bool byLine)
+		{
+			Vector3 tip = face.InverseTransformPoint(hand.FingertipPosition);
+			tipDepth = tip.z * Mathf.Max(Mathf.Abs(face.lossyScale.z), 1e-7f);
+			local = new Vector3(tip.x, tip.y, 0);
+			byLine = false;
+			if (tipDepth > -PointTouchRange && tipDepth < 0.04f) return true;
+
+			Vector3 direction = hand.transform.TransformDirection(PointDirection);
+			Vector3 from = face.InverseTransformPoint(hand.transform.position);
+			Vector3 along = face.InverseTransformPoint(hand.transform.position + direction) - from; // one metre of the line
+			if (from.z >= 0 || along.z <= 1e-6f) return false; // behind the face, or pointing away from it
+			float metres = -from.z / along.z;
+			if (metres > PointRange * Mathf.Max(hand.transform.lossyScale.x, 1e-6f)) return false;
+			local = from + along * metres;
+			local.z = 0;
+			byLine = true;
+			return true;
+		}
+
 		static bool TriggerHeld()
 		{
 			if (s_inputFailed) return false;
@@ -148,13 +293,11 @@ namespace KerbalVR
 		bool FingerOnHologram(Hand hand, out Vector3 worldPoint, out float depth)
 		{
 			Transform canvas = m_holoCanvas.transform;
-			Vector3 local = canvas.InverseTransformPoint(hand.FingertipPosition);
-			float metresPerUnit = Mathf.Max(canvas.lossyScale.x, 1e-6f);
-			worldPoint = canvas.TransformPoint(new Vector3(local.x, local.y, 0));
-			depth = local.z * metresPerUnit;
+			worldPoint = Vector3.zero;
+			if (!PointAt(hand, canvas, out Vector3 local, out depth, out bool byLine)) return false;
+			worldPoint = canvas.TransformPoint(local);
 			// the canvas is seen from its -z side
-			return Mathf.Abs(local.x) <= ViewW * 0.5f && local.y >= 0 && local.y <= ViewH &&
-				local.z > -HoloReach / metresPerUnit && local.z < 0.04f / metresPerUnit;
+			return Mathf.Abs(local.x) <= ViewW * 0.5f && local.y >= 0 && local.y <= ViewH && (byLine || depth > -HoloReach);
 		}
 
 		void UpdateHologram(Hand leftHand, Hand rightHand)
@@ -230,6 +373,7 @@ namespace KerbalVR
 			}
 
 			LayOutMenus();
+			UpdateHologramPicture(canvas);
 			UpdateHologramFx(over, point, over && (TriggerHeld() || depth > -HoloTouch));
 			if (LoweredWrist()) CloseMenus();
 		}
@@ -377,6 +521,7 @@ namespace KerbalVR
 
 			Canvas canvas = m_holoCanvas;
 			m_holoCanvas = null;
+			StopHologramPicture(canvas);
 			if (canvas != null && m_canvasSaved)
 			{
 				RectTransform rect = canvas.GetComponent<RectTransform>();
@@ -422,6 +567,21 @@ namespace KerbalVR
 			return quad;
 		}
 
+		// A solid black plate just behind a picture.  The pictures themselves leave no depth, so without it the things
+		// drawn later (haze, sea, clouds, engine plumes) would be drawn over them as if they weren't there.
+		Material m_plateMaterial;
+		void BackPlate(Transform parent, Vector3 centre, float width, float height)
+		{
+			if (m_plateMaterial == null)
+			{
+				Shader solid = Shader.Find("KSP/Diffuse");
+				if (solid == null) return;
+				m_plateMaterial = new Material(solid);
+				m_plateMaterial.mainTexture = Pixel(new Color32(0, 0, 0, 255));
+			}
+			FxQuad(parent, centre + new Vector3(0, 0, 0.001f), width, height, m_plateMaterial);
+		}
+
 		static Color32 Alpha(Color32 colour, byte alpha)
 		{
 			return new Color32(colour.r, colour.g, colour.b, alpha);
@@ -431,6 +591,7 @@ namespace KerbalVR
 		{
 			if (m_holoFx != null) Destroy(m_holoFx);
 			m_holoFxSize = vrHologramSize;
+			m_holoFxPicture = PictureMode;
 			m_holoFx = new GameObject("Hologram");
 			m_holoFx.transform.SetParent(m_root.transform, false);
 
@@ -438,8 +599,20 @@ namespace KerbalVR
 			Vector3 centre = HoloOrigin + new Vector3(0, h * 0.5f, 0);
 
 			// a faint sheet of light behind the menu, and a frame around the box
-			FxQuad(m_holoFx.transform, centre + new Vector3(0, 0, 0.0015f), w, h, FlatAt(Alpha(HOLO, 26), 2990));
-			Material edge = FlatAt(Alpha(HOLO, 170), 3012);
+			FxQuad(m_holoFx.transform, centre + new Vector3(0, 0, 0.0015f), w, h, FlatAt(Alpha(HOLO, 26), Order(2990, 2455)));
+			if (PictureMode && s_flatShader != null)
+			{
+				// the menu's picture, where the menu itself stands
+				if (m_holoPictureMaterial == null)
+				{
+					m_holoPictureMaterial = new Material(s_flatShader);
+					m_holoPictureMaterial.renderQueue = 2462;
+				}
+				m_holoPictureMaterial.mainTexture = m_holoPicture;
+				FxQuad(m_holoFx.transform, centre, w, h, m_holoPictureMaterial);
+				BackPlate(m_holoFx.transform, centre + new Vector3(0, 0, 0.0015f), w + 0.0012f, h + 0.0012f);
+			}
+			Material edge = FlatAt(Alpha(HOLO, 170), Order(3012, 2470));
 			float t = 0.0012f;
 			FxQuad(m_holoFx.transform, centre + new Vector3(0, h * 0.5f, -0.0005f), w + t, t, edge);
 			FxQuad(m_holoFx.transform, centre + new Vector3(0, -h * 0.5f, -0.0005f), w + t, t, edge);
@@ -460,6 +633,10 @@ namespace KerbalVR
 			}
 			if (m_scanMaterial != null)
 			{
+				m_scanMaterial.renderQueue = Order(3010, 2466);
+			}
+			if (m_scanMaterial != null)
+			{
 				m_scanMaterial.mainTextureScale = new Vector2(1, h / 0.004f);
 				FxQuad(m_holoFx.transform, centre + new Vector3(0, 0, -0.0010f), w, h, m_scanMaterial);
 			}
@@ -474,7 +651,7 @@ namespace KerbalVR
 			mesh.RecalculateBounds();
 			beam.AddComponent<MeshFilter>().sharedMesh = mesh;
 			var beamRenderer = beam.AddComponent<MeshRenderer>();
-			beamRenderer.sharedMaterial = FlatAt(Alpha(HOLO, 40), 2991);
+			beamRenderer.sharedMaterial = FlatAt(Alpha(HOLO, 40), Order(2991, 2456));
 			beamRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			beamRenderer.receiveShadows = false;
 
@@ -491,6 +668,10 @@ namespace KerbalVR
 			}
 			if (m_fadeMaterial != null)
 			{
+				m_fadeMaterial.renderQueue = Order(3011, 2468);
+			}
+			if (m_fadeMaterial != null)
+			{
 				float band = 0.014f * vrHologramSize;
 				m_fadeTop = FxQuad(m_holoFx.transform, centre + new Vector3(0, h * 0.5f - band * 0.5f, -0.0012f), w, band, m_fadeMaterial);
 				// the same band upside down
@@ -498,15 +679,15 @@ namespace KerbalVR
 			}
 
 			// where the finger points, and how far down the menu the box is
-			m_holoDot = FxQuad(m_holoFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, 3020)).transform;
-			m_scrollThumb = FxQuad(m_holoFx.transform, centre, 0.0025f, h, FlatAt(Alpha(HOLO, 200), 3013)).transform;
+			m_holoDot = FxQuad(m_holoFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, Order(3020, 2480))).transform;
+			m_scrollThumb = FxQuad(m_holoFx.transform, centre, 0.0025f, h, FlatAt(Alpha(HOLO, 200), Order(3013, 2472))).transform;
 
 			if (m_layer >= 0) Utils.SetLayer(m_holoFx, m_layer);
 		}
 
 		void UpdateHologramFx(bool over, Vector3 point, bool pressing)
 		{
-			if (m_holoFx == null || !Mathf.Approximately(m_holoFxSize, vrHologramSize)) BuildHologramFx();
+			if (m_holoFx == null || !Mathf.Approximately(m_holoFxSize, vrHologramSize) || m_holoFxPicture != PictureMode) BuildHologramFx();
 			if (!m_holoFx.activeSelf) m_holoFx.SetActive(true);
 
 			if (m_scanMaterial != null) m_scanMaterial.mainTextureOffset = new Vector2(0, Mathf.Repeat(Time.unscaledTime * 0.35f, 1.0f));

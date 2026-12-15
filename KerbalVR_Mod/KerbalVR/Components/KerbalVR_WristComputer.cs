@@ -166,6 +166,7 @@ namespace KerbalVR
 			}
 			if (s_current == this) s_current = null;
 			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
+			try { DestroyHologramPicture(); } catch (Exception e) { Utils.LogWarning("Wrist hologram picture could not be put away: " + e.Message); }
 			if (m_scanMaterial != null) Destroy(m_scanMaterial);
 			if (m_fadeMaterial != null) Destroy(m_fadeMaterial);
 			if (m_root != null) Destroy(m_root);
@@ -1277,12 +1278,14 @@ namespace KerbalVR
 
 		void Touch(Hand rightHand)
 		{
-			Vector3 finger = m_screen.InverseTransformPoint(rightHand.FingertipPosition);
-			float x = finger.x + ScreenW * 0.5f, y = ScreenH * 0.5f - finger.y, depth = finger.z;
-			bool over = x >= 0 && x <= ScreenW && y >= 0 && y <= ScreenH;
+			// the spot is where the hand points, or the fingertip itself once it is close to the glass
+			bool pointing = PointAt(rightHand, m_screen, out Vector3 finger, out float tipMetres, out bool byLine);
+			float depth = m_screen.InverseTransformPoint(rightHand.FingertipPosition).z; // the fingertip, in screen pixels
+			float x = finger.x + ScreenW * 0.5f, y = ScreenH * 0.5f - finger.y;
+			bool over = pointing && x >= 0 && x <= ScreenW && y >= 0 && y <= ScreenH;
 
-			// a finger pointing at the hologram above the screen isn't pointing at the screen
-			bool hovering = over && depth > HoverDepth && depth < BehindDepth && !Fresh(s_overHologramFrame);
+			// a hand pointing at the hologram above the screen isn't pointing at the screen
+			bool hovering = over && (byLine || (depth > HoverDepth && depth < BehindDepth)) && !Fresh(s_overHologramFrame);
 			if (hovering) s_overScreenFrame = Time.frameCount;
 			if (m_fingerDot.gameObject.activeSelf != hovering) m_fingerDot.gameObject.SetActive(hovering);
 			if (hovering) m_fingerDot.localPosition = new Vector3(finger.x, finger.y, -8 * LayerStep);
@@ -1312,7 +1315,7 @@ namespace KerbalVR
 			}
 
 			// pushing the fingertip onto the glass also clicks
-			bool touching = hovering && depth >= PressDepth;
+			bool touching = hovering && !byLine && depth >= PressDepth;
 			bool touched = false;
 			if (m_fingerDown)
 			{

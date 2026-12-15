@@ -53,6 +53,8 @@ namespace KerbalVR
 		const float ClickHold = 0.12f;  // and the button stays down at least this long, so every kind of window notices it
 		Coroutine m_mirrorCopy;
 		bool m_mirrorLogged;
+		float m_mirrorLastCopy;
+		const float MirrorCopiesPerSecond = 30; // the monitor is copied this often at most; every frame costs frame rate at 4K
 		bool m_mirrorKeptMonitor;
 
 		// taken off the arm
@@ -239,12 +241,13 @@ namespace KerbalVR
 			// the X beside the corner puts the flat screen away
 			if (!carried && rightHand != null && m_mirrorClose != null)
 			{
-				Vector3 tip = m_mirrorFx.transform.InverseTransformPoint(rightHand.FingertipPosition) - m_mirrorClose.localPosition;
-				tip.z *= m_mirrorFx.transform.lossyScale.z; // metres, however big the screen has been pulled
+				bool closePointed = PointAt(rightHand, m_mirrorFx.transform, out Vector3 tip, out float closeDepth, out bool closeByLine);
+				tip -= m_mirrorClose.localPosition;
+				tip.z = closeDepth; // the fingertip's distance in metres, however big the screen has been pulled
 				float half = m_mirrorCloseSize * 0.75f;
-				bool onClose = Mathf.Abs(tip.x) <= half && Mathf.Abs(tip.y) <= half && tip.z > -HoloReach && tip.z < 0.04f;
+				bool onClose = closePointed && Mathf.Abs(tip.x) <= half && Mathf.Abs(tip.y) <= half && (closeByLine || tip.z > -HoloReach);
 				// the press has to start on the X: sliding onto it with the trigger already down doesn't count
-				bool closeDown = TriggerHeld() || (onClose && tip.z > -HoloTouch);
+				bool closeDown = TriggerHeld() || (onClose && !closeByLine && tip.z > -HoloTouch);
 				if (!onClose) m_closeArmed = false;
 				else if (!closeDown) m_closeArmed = true;
 				bool closePressed = onClose && closeDown && m_closeArmed;
@@ -275,10 +278,10 @@ namespace KerbalVR
 			Vector3 local = Vector3.zero;
 			if (rightHand != null)
 			{
-				local = m_mirrorQuad.InverseTransformPoint(rightHand.FingertipPosition);
-				float depth = local.z * Mathf.Max(m_mirrorQuad.lossyScale.z, 1e-6f); // metres, negative in front
-				over = !carried && Mathf.Abs(local.x) <= 0.5f && Mathf.Abs(local.y) <= 0.5f && depth > -HoloReach && depth < 0.04f;
-				pressing = over && (TriggerHeld() || depth > -HoloTouch);
+				// where the hand points, or the fingertip itself once it is close to the picture
+				bool pointed = PointAt(rightHand, m_mirrorQuad, out local, out float depth, out bool byLine);
+				over = !carried && pointed && Mathf.Abs(local.x) <= 0.5f && Mathf.Abs(local.y) <= 0.5f && (byLine || depth > -HoloReach);
+				pressing = over && (TriggerHeld() || (!byLine && depth > -HoloTouch));
 			}
 
 			if (over)
@@ -503,6 +506,8 @@ namespace KerbalVR
 
 				int width = Screen.width, height = Screen.height;
 				if (width <= 0 || height <= 0) continue;
+				if (Time.unscaledTime - m_mirrorLastCopy < 1.0f / MirrorCopiesPerSecond) continue;
+				m_mirrorLastCopy = Time.unscaledTime;
 				if (m_mirrorFull == null || m_mirrorFull.width != width || m_mirrorFull.height != height)
 				{
 					if (m_mirrorFull != null) { m_mirrorFull.Release(); Destroy(m_mirrorFull); }
@@ -566,6 +571,7 @@ namespace KerbalVR
 			}
 			m_mirrorMaterial.mainTexture = m_mirrorView;
 			m_mirrorQuad = FxQuad(m_mirrorFx.transform, centre, w, h, m_mirrorMaterial).transform;
+			BackPlate(m_mirrorFx.transform, centre, w + 0.0012f, h + 0.0012f);
 
 			Material edge = FlatAt(Alpha(HOLO, 170), 2470);
 			float t = 0.0012f;
@@ -597,6 +603,7 @@ namespace KerbalVR
 			close.transform.localPosition = new Vector3(w * 0.5f + m_mirrorCloseSize * 0.8f, h * 0.5f - m_mirrorCloseSize * 0.5f, 0);
 			m_mirrorClose = close.transform;
 			float c = m_mirrorCloseSize;
+			BackPlate(m_mirrorClose, Vector3.zero, c, c);
 			FxQuad(m_mirrorClose, new Vector3(0, c * 0.5f, 0), c + t, t, edge);
 			FxQuad(m_mirrorClose, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
 			FxQuad(m_mirrorClose, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
