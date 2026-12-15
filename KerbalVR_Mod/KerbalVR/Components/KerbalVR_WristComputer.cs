@@ -96,6 +96,7 @@ namespace KerbalVR
 		static readonly Color32 ACTIVE = new Color32(34, 76, 108, 255);
 		static readonly Color32 DARK = new Color32(8, 14, 26, 255);
 
+		const float CaseGlow = 0.3f; // how much of its own colour the case gives off in the dark
 		static readonly string[] TabNames = { "SUIT", "ACTIONS", "SCIENCE", "MODS", "SCREEN", "APPS" };
 		const int ScreenPage = 4, AppsPage = 5;
 
@@ -655,7 +656,11 @@ namespace KerbalVR
 				}
 			}
 
-			Shader lit = Shader.Find("KSP/Diffuse");
+			// The case is lit by the sun like any part, but it also glows a little by itself, so in the kerbal's own
+			// shadow (an arm hanging at the side) the device doesn't go black around its screen.
+			Shader glowing = Shader.Find("KSP/Emissive/Diffuse");
+			Shader lit = glowing ?? Shader.Find("KSP/Diffuse");
+			Utils.Log("Wrist computer case uses shader: " + (lit != null ? lit.name : "none"));
 			int triangles = 0;
 			foreach (var pair in groups)
 			{
@@ -684,6 +689,7 @@ namespace KerbalVR
 				{
 					var material = new Material(lit);
 					material.mainTexture = Pixel(colour);
+					if (glowing != null && material.HasProperty("_EmissiveColor")) material.SetColor("_EmissiveColor", colour * CaseGlow);
 					renderer.sharedMaterial = material;
 				}
 				renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
