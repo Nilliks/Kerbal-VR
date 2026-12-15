@@ -59,6 +59,9 @@ namespace KerbalVR
 		Vector3 m_mirrorDock;                // where the box sits on the wrist computer
 		GameObject m_mirrorBeam;
 		Transform m_mirrorMouse;             // the real mouse pointer, drawn on the picture
+		Transform m_mirrorClose;             // the little X beside the top right corner
+		float m_mirrorCloseSize;
+		bool m_closeWasPressed;
 		bool m_mirrorDetached;               // left somewhere off the arm
 		Hand m_mirrorGrabber;                // the hand holding it by the grip
 		bool m_mirrorTwoHands;
@@ -211,6 +214,29 @@ namespace KerbalVR
 			if (m_mirrorFx == null || !Mathf.Approximately(m_mirrorFxSize, vrHologramSize)) BuildMirrorFx();
 			if (!m_mirrorFx.activeSelf) m_mirrorFx.SetActive(true);
 			bool carried = UpdateMirrorGrab(rightHand);
+
+			// the X beside the corner puts the flat screen away
+			if (!carried && rightHand != null && m_mirrorClose != null)
+			{
+				Vector3 tip = m_mirrorFx.transform.InverseTransformPoint(rightHand.FingertipPosition) - m_mirrorClose.localPosition;
+				float half = m_mirrorCloseSize * 0.75f;
+				bool onClose = Mathf.Abs(tip.x) <= half && Mathf.Abs(tip.y) <= half && tip.z > -HoloReach && tip.z < 0.04f;
+				bool closePressed = onClose && (TriggerHeld() || tip.z > -HoloTouch);
+				m_mirrorClose.localScale = Vector3.one * (onClose ? 1.25f : 1.0f);
+				if (onClose) s_overHologramFrame = Time.frameCount; // the trigger is ours
+				if (closePressed && !m_closeWasPressed)
+				{
+					m_closeWasPressed = true;
+					HapticUtils.Light(SteamVR_Input_Sources.RightHand);
+					Utils.Log("Wrist flat screen closed with its X");
+					m_mirrorWanted = false;
+					DockMirror(false);
+					HideMirror();
+					m_signature = null; // the SCREEN page shows it as off
+					return;
+				}
+				m_closeWasPressed = closePressed;
+			}
 			if (m_mirrorMaterial != null && m_mirrorView != null && m_mirrorMaterial.mainTexture != m_mirrorView) m_mirrorMaterial.mainTexture = m_mirrorView;
 
 			// which part of the monitor shows
@@ -534,6 +560,21 @@ namespace KerbalVR
 			m_mirrorDot = FxQuad(m_mirrorFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, 3020)).transform;
 			m_mirrorDot.gameObject.SetActive(false);
 
+			// a little X just outside the top right corner, to put the flat screen away
+			m_mirrorCloseSize = 0.02f * vrHologramSize;
+			var close = new GameObject("Close");
+			close.transform.SetParent(m_mirrorFx.transform, false);
+			close.transform.localPosition = new Vector3(w * 0.5f + m_mirrorCloseSize * 0.8f, h * 0.5f - m_mirrorCloseSize * 0.5f, 0);
+			m_mirrorClose = close.transform;
+			float c = m_mirrorCloseSize;
+			FxQuad(m_mirrorClose, new Vector3(0, c * 0.5f, 0), c + t, t, edge);
+			FxQuad(m_mirrorClose, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
+			FxQuad(m_mirrorClose, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
+			FxQuad(m_mirrorClose, new Vector3(c * 0.5f, 0, 0), t, c, edge);
+			Material cross = FlatAt(ORANGE, 3014);
+			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
+			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
+
 			// the real mouse pointer: a small white arrow with its tip on the spot
 			var arrow = new GameObject("Mouse");
 			arrow.transform.SetParent(m_mirrorFx.transform, false);
@@ -569,7 +610,7 @@ namespace KerbalVR
 			});
 			Button(252, 396, 218, 80, "MONITOR", vrMirrorKeepMonitor ? "shows the game" : "dark, cleaner copy", vrMirrorKeepMonitor ? CYAN : DIM, false, true, () => vrMirrorKeepMonitor = !vrMirrorKeepMonitor);
 			Label(m_content, 22, 488, 448, 20, "Point: mouse.  Trigger: click.  Right stick: move.", DIM, TextAlignmentOptions.Center, 4);
-			Label(m_content, 22, 514, 448, 20, "Left stick: zoom.  Grip: take it off the arm.", DIM, TextAlignmentOptions.Center, 4);
+			Label(m_content, 22, 514, 448, 20, "Left stick: zoom.  Grip: take it off the arm.  X: close.", DIM, TextAlignmentOptions.Center, 4);
 
 			// jump the box to a part of the monitor
 			string[] names = { "TOP LEFT", "TOP", "TOP RIGHT", "LEFT", "MIDDLE", "RIGHT", "BOTTOM LEFT", "BOTTOM", "BOTTOM RIGHT" };
