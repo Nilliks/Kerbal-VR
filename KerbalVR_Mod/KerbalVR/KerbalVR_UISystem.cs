@@ -202,6 +202,7 @@ namespace KerbalVR
 		void LateUpdate()
 		{
 			UpdatePropMouse();
+			VRFingerTipInputModule.Instance.HideMenuIfDone();
 			UpdateHeadsetOff();
 
 			bool anydialogsActive = false;
@@ -472,6 +473,11 @@ namespace KerbalVR
 		static Vector3 s_lastMousePosition;
 		static float s_lastMouseUse = -100.0f;
 		static int s_mouseFrame = -1;
+		static float s_lastOwnMouseUse = -100.0f;
+
+		/// <summary>A person is using the mouse itself, as opposed to the flat screen moving the pointer.</summary>
+		protected static bool PersonAtMouse => RealMouseInUse &&
+			(UISystem.MenusOnMonitor || Time.unscaledTime - s_lastOwnMouseUse < MouseHoldSeconds);
 
 		internal static bool RealMouseInUse
 		{
@@ -488,6 +494,7 @@ namespace KerbalVR
 					if (moved || Input.GetMouseButton(0) || Input.GetMouseButton(1) || Input.GetMouseButton(2))
 					{
 						s_lastMouseUse = Time.unscaledTime;
+						if (!KerbalVR_WristComputer.MoveStickCaptured && !KerbalVR_WristComputer.FlatScreenPressing) s_lastOwnMouseUse = Time.unscaledTime;
 					}
 				}
 				float idle = Time.unscaledTime - s_lastMouseUse;
@@ -790,6 +797,54 @@ namespace KerbalVR
 		const float ReleaseGraceSeconds = 0.3f;
 		float m_lastHeldTime = -100.0f;
 		bool m_openedOwnMenu;
+		bool m_keptShown;
+
+		// Letting go of the button moves the hand a little, and the laser can slip off the part just then
+		const float AimGraceSeconds = 0.4f;
+		Part m_aimedPart;
+		float m_aimedTime = -100.0f;
+
+		/// <summary>
+		/// The hands are working a part menu.  Unity asks the game's own mouse module first, and that one says yes in
+		/// every frame the pointer moved, also when the flat screen moved it.  It then took over for single frames,
+		/// and the menu blinked, forgot which press had opened it and lost clicks.
+		/// </summary>
+		internal bool HoldsInput => ShouldActivateModule() && !UISystem.MenusOnMonitor && (AnyMenuHeld() || (AnyPartMenuOpen() && !PersonAtMouse));
+
+		static bool AnyMenuHeld()
+		{
+			return MenuHeld(InteractionSystem.Instance.LeftHand.UIHand) || MenuHeld(InteractionSystem.Instance.RightHand.UIHand);
+		}
+
+		// the part under the laser; the kerbal's own body in front of the hand doesn't count
+		Part AimedPart
+		{
+			get
+			{
+				Part part = m_hand.UIHand.LaserEnabled ? LaserPart : null;
+				KerbalEVA eva = Scene.GetKerbalEVA();
+				return part != null && eva != null && part == eva.part ? null : part;
+			}
+		}
+
+		// with no menu open, the press shows the kerbal's own
+		void OpenOwnMenu(bool byButton)
+		{
+			var eva = Scene.GetKerbalEVA();
+			if (eva == null) return;
+			UIPartActionController.Instance.SelectPart(eva.part, false, false);
+			// releasing the button on nothing would normally close the menus; not the one this press opened
+			m_openedOwnMenu = byButton;
+		}
+
+		/// <summary>The menu stays in view while the real mouse has the input; this puts it away once it is closed.</summary>
+		internal void HideMenuIfDone()
+		{
+			if (!m_keptShown || ActiveInstance == this) return;
+			if (Core.IsVrRunning && HighLogic.LoadedSceneIsFlight && !Scene.IsInIVA() && AnyPartMenuOpen()) return;
+			m_keptShown = false;
+			UISystem.Instance.PdaCanvasAnchor.gameObject.SetActive(false);
+		}
 
 		static bool MenuHeld(VRUIHand hand)
 		{
@@ -841,7 +896,10 @@ namespace KerbalVR
 			// the finger is on the menu itself
 			if (IsPointerOverGameObject(-1)) return;
 
-			Part part = uiHand.LaserEnabled ? LaserPart : null;
+			Part part = AimedPart;
+			if (part == null && m_aimedPart != null && Time.unscaledTime - m_aimedTime < AimGraceSeconds) part = m_aimedPart;
+			m_aimedPart = null;
+			Utils.Log($"Part menu button released on {(part != null ? part.name : "nothing")}, {controller.windows.Count} open, this press opened the kerbal's own: {openedOwnMenu}");
 			if (part != null)
 			{
 				controller.SelectPart(part, false, false);
@@ -914,36 +972,37 @@ namespace KerbalVR
 			m_hand.otherHand.UIHand.LaserEnabled = false;
 			m_hand.UIHand.LaserEnabled = true;
 
+			bool wasShown = m_keptShown && UISystem.Instance.PdaCanvasAnchor.gameObject.activeInHierarchy;
+			m_keptShown = false;
 			UISystem.Instance.ActivatePDACanvas(m_hand.otherHand);
 
 			// the rest of this feels like a hack; maybe should be in a derived class somewhere
 			// most of this class is game and situation agnostic, but this code isn't
 
 			// force a refresh because the PAWs won't look correct if they were created while the canvas was deactivated
-			foreach (var window in UISystem.Instance.PdaCanvasAnchor.GetComponentsInChildren<UIPartActionWindow>())
+			if (!wasShown)
 			{
-				window.CreatePartList(false);
+				foreach (var window in UISystem.Instance.PdaCanvasAnchor.GetComponentsInChildren<UIPartActionWindow>())
+				{
+					window.CreatePartList(false);
+				}
 			}
 
 			// if there are no PAWs open, activate the one for the kerbal
 			if (UIPartActionController.Instance && UIPartActionController.Instance.windows.Count == 0)
 			{
-				var eva = Scene.GetKerbalEVA();
-				if (eva != null)
-				{
-					UIPartActionController.Instance.SelectPart(eva.part, false, false);
-					// releasing the button on nothing would normally close the menus; not the one this press opened
-					m_openedOwnMenu = rightHeld || leftHeld;
-				}
+				OpenOwnMenu(rightHeld || leftHeld);
 			}
 		}
 
 		public override void DeactivateModule()
 		{
 			base.DeactivateModule();
-			UISystem.Instance.PdaCanvasAnchor.gameObject.SetActive(false);
+			m_keptShown = true;
+			HideMenuIfDone();
 			m_hand.UIHand.LaserEnabled = false;
-			m_openedOwnMenu = false;
+			if (m_keptShown) Utils.Log("Part menu: the mouse has the input, the menu stays in view");
+			else m_openedOwnMenu = false;
 		}
 
 		public override void Process()
@@ -959,8 +1018,26 @@ namespace KerbalVR
 				m_PAWFingertipLatched = false;
 			}
 
+			// A press while this module was already running.  The press that started it was dealt with in ActivateModule.
+			if (m_hand.UIHand.RightClickAction.stateDown && UIPartActionController.Instance)
+			{
+				m_openedOwnMenu = false;
+				m_aimedPart = null;
+				if (UIPartActionController.Instance.windows.Count == 0) OpenOwnMenu(true);
+			}
+
 			base.Process();
 			m_lastPAWFingertipState = m_PAWFingertipState;
+
+			if (MenuHeld(m_hand.UIHand))
+			{
+				Part aimed = AimedPart;
+				if (aimed != null)
+				{
+					m_aimedPart = aimed;
+					m_aimedTime = Time.unscaledTime;
+				}
+			}
 		}
 
 		protected override void GetClickStates(Mouse.Buttons button, out bool clickDown, out bool isClicking, out bool clickUp)
@@ -1077,6 +1154,16 @@ namespace KerbalVR
 			// handle colliders in the world that are listening to mouse events
 			// If we hit anything on a canvas, ignore this.
 			hitCollider = pointerData.pointerCurrentRaycast.isValid ? null : hit.collider;
+		}
+	}
+
+	// Unity takes the first input module that wants to be active, and the game's own comes before ours
+	[HarmonyPatch(typeof(StandaloneInputModule), nameof(StandaloneInputModule.ShouldActivateModule))]
+	class StandaloneInputModule_ShouldActivateModule_Patch
+	{
+		public static void Postfix(ref bool __result)
+		{
+			if (__result && Core.IsVrRunning && VRFingerTipInputModule.Instance != null && VRFingerTipInputModule.Instance.HoldsInput) __result = false;
 		}
 	}
 
