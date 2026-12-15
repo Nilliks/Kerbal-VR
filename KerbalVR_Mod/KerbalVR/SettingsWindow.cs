@@ -518,6 +518,14 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label("Part menus on a spacewalk:");
+			int evaPartMenus = Dropdown("evaPartMenus", EvaPartMenus.vrEvaPartMenus, EvaPartMenus.Labels);
+			if (evaPartMenus != EvaPartMenus.vrEvaPartMenus)
+			{
+				EvaPartMenus.vrEvaPartMenus = evaPartMenus;
+				MarkDirty();
+			}
+
 			bool instantMovingJump = WrapToggle(KerbalVR_EvaBody.vrEvaInstantMovingJump, " Also jump at once while walking or running (untick if those jumps fail)");
 			if (instantMovingJump != KerbalVR_EvaBody.vrEvaInstantMovingJump)
 			{
@@ -903,6 +911,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_EvaBody.vrEvaSmoothWalking)] = Format(KerbalVR_EvaBody.vrEvaSmoothWalking);
 				values[nameof(KerbalVR_EvaBody.vrEvaQuickStop)] = Format(KerbalVR_EvaBody.vrEvaQuickStop);
 				values[nameof(KerbalVR_EvaBody.vrEvaInstantJump)] = Format(KerbalVR_EvaBody.vrEvaInstantJump);
+				values[nameof(EvaPartMenus.vrEvaPartMenus)] = EvaPartMenus.vrEvaPartMenus.ToString(CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_EvaBody.vrEvaInstantMovingJump)] = Format(KerbalVR_EvaBody.vrEvaInstantMovingJump);
 				values[nameof(InternalModules.VRSwitch.vrSwitchGuard)] = Format(InternalModules.VRSwitch.vrSwitchGuard);
 				values[nameof(KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly)] = Format(KerbalVR_EvaBody.vrEvaGroundUnderFeetOnly);

@@ -108,6 +108,8 @@ namespace KerbalVR
 			node.TryGetValue(nameof(UISystem.vrEscMenuOnMonitor), ref UISystem.vrEscMenuOnMonitor);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(InternalModules.VRSwitch.vrSwitchGuard), ref InternalModules.VRSwitch.vrSwitchGuard);
+			node.TryGetValue(nameof(EvaPartMenus.vrEvaPartMenus), ref EvaPartMenus.vrEvaPartMenus);
+			EvaPartMenus.vrEvaPartMenus = Mathf.Clamp(EvaPartMenus.vrEvaPartMenus, EvaPartMenus.Stock, EvaPartMenus.Everything);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrEvaInstantMovingJump), ref vrEvaInstantMovingJump);
 			node.TryGetValue(nameof(vrEvaGroundUnderFeetOnly), ref vrEvaGroundUnderFeetOnly);
