@@ -528,16 +528,18 @@ namespace KerbalVR
 			Vector3 centre = Vector3.zero;
 			Vector3 bottom = new Vector3(0, -h * 0.5f, 0);
 
+			// Everything of the flat screen is drawn before the see-through things (queue 2500 and under): with the
+			// deferred renderer, see-through things closer than about 20 cm to the eye are not drawn at all.
 			if (m_mirrorMaterial == null)
 			{
-				FlatAt(HOLO, 3020); // makes sure the shader has been looked up
+				FlatAt(HOLO, 2480); // makes sure the shader has been looked up
 				m_mirrorMaterial = new Material(s_flatShader);
-				m_mirrorMaterial.renderQueue = 3005;
+				m_mirrorMaterial.renderQueue = 2460;
 			}
 			m_mirrorMaterial.mainTexture = m_mirrorView;
 			m_mirrorQuad = FxQuad(m_mirrorFx.transform, centre, w, h, m_mirrorMaterial).transform;
 
-			Material edge = FlatAt(Alpha(HOLO, 170), 3012);
+			Material edge = FlatAt(Alpha(HOLO, 170), 2470);
 			float t = 0.0012f;
 			FxQuad(m_mirrorFx.transform, centre + new Vector3(0, h * 0.5f, -0.0005f), w + t, t, edge);
 			FxQuad(m_mirrorFx.transform, centre + new Vector3(0, -h * 0.5f, -0.0005f), w + t, t, edge);
@@ -553,11 +555,11 @@ namespace KerbalVR
 			mesh.RecalculateBounds();
 			m_mirrorBeam.AddComponent<MeshFilter>().sharedMesh = mesh;
 			var beamRenderer = m_mirrorBeam.AddComponent<MeshRenderer>();
-			beamRenderer.sharedMaterial = FlatAt(Alpha(HOLO, 40), 2991);
+			beamRenderer.sharedMaterial = FlatAt(Alpha(HOLO, 40), 2456);
 			beamRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			beamRenderer.receiveShadows = false;
 
-			m_mirrorDot = FxQuad(m_mirrorFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, 3020)).transform;
+			m_mirrorDot = FxQuad(m_mirrorFx.transform, centre, 0.005f, 0.005f, FlatAt(HOLO, 2480)).transform;
 			m_mirrorDot.gameObject.SetActive(false);
 
 			// a little X just outside the top right corner, to put the flat screen away
@@ -571,7 +573,7 @@ namespace KerbalVR
 			FxQuad(m_mirrorClose, new Vector3(0, -c * 0.5f, 0), c + t, t, edge);
 			FxQuad(m_mirrorClose, new Vector3(-c * 0.5f, 0, 0), t, c, edge);
 			FxQuad(m_mirrorClose, new Vector3(c * 0.5f, 0, 0), t, c, edge);
-			Material cross = FlatAt(ORANGE, 3014);
+			Material cross = FlatAt(ORANGE, 2472);
 			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
 			FxQuad(m_mirrorClose, new Vector3(0, 0, -0.0003f), c * 0.85f, t * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
 
@@ -586,7 +588,7 @@ namespace KerbalVR
 			arrowMesh.RecalculateBounds();
 			arrow.AddComponent<MeshFilter>().sharedMesh = arrowMesh;
 			var arrowRenderer = arrow.AddComponent<MeshRenderer>();
-			arrowRenderer.sharedMaterial = FlatAt(TXT, 3022);
+			arrowRenderer.sharedMaterial = FlatAt(TXT, 2485);
 			arrowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			arrowRenderer.receiveShadows = false;
 			m_mirrorMouse = arrow.transform;
