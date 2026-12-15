@@ -427,6 +427,25 @@ namespace KerbalVR
 			if (rightHand != null) over = FingerOnHologram(rightHand, out point, out depth);
 			if (over) s_overHologramFrame = Time.frameCount;
 
+			// the X beside the top right corner closes the menu; the press has to start on the X
+			bool closePress = false;
+			bool onClose = !over && rightHand != null && m_holoGrabHand == null && OnMenuClose(rightHand, out closePress);
+			if (!onClose) m_holoCloseArmed = false;
+			else
+			{
+				s_overHologramFrame = Time.frameCount; // the trigger is ours here too
+				if (!closePress) m_holoCloseArmed = true;
+				else if (m_holoCloseArmed)
+				{
+					m_holoCloseArmed = false;
+					HapticUtils.Light(SteamVR_Input_Sources.RightHand);
+					var menus = UIPartActionController.Instance;
+					if (menus != null) menus.Deselect(false);
+					Utils.Log("Wrist part menu closed with its X");
+				}
+			}
+			m_holoOnClose = onClose;
+
 			// the right stick scrolls while the finger points at the hologram
 			if (over)
 			{
@@ -668,7 +687,7 @@ namespace KerbalVR
 			return new Color32(colour.r, colour.g, colour.b, alpha);
 		}
 
-		Transform m_fxPicture, m_fxPlate, m_fxSheet;
+		Transform m_fxPicture, m_fxPlate, m_fxSheet, m_fxClose;
 		readonly Transform[] m_fxEdges = new Transform[4];
 
 		// A plain box: the menu's picture on a dark plate, a thin frame, the pointer's dot and the scroll bar.
@@ -706,11 +725,39 @@ namespace KerbalVR
 			Material edge = FlatAt(LINE, Order(3012, 2470));
 			for (int i = 0; i < 4; i++) m_fxEdges[i] = FxQuad(fx, Vector3.zero, 1, 1, edge).transform;
 
+			// a little X just outside the top right corner, to close the menu
+			float c = HoloCloseSize, line = 0.0012f;
+			m_fxClose = new GameObject("Close").transform;
+			m_fxClose.SetParent(fx, false);
+			BackPlate(m_fxClose, Vector3.zero, c, c);
+			FxQuad(m_fxClose, new Vector3(0, c * 0.5f, 0), c + line, line, edge);
+			FxQuad(m_fxClose, new Vector3(0, -c * 0.5f, 0), c + line, line, edge);
+			FxQuad(m_fxClose, new Vector3(-c * 0.5f, 0, 0), line, c, edge);
+			FxQuad(m_fxClose, new Vector3(c * 0.5f, 0, 0), line, c, edge);
+			Material cross = FlatAt(ORANGE, Order(3014, 2472));
+			FxQuad(m_fxClose, new Vector3(0, 0, -0.0003f), c * 0.85f, line * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, 45);
+			FxQuad(m_fxClose, new Vector3(0, 0, -0.0003f), c * 0.85f, line * 1.8f, cross).transform.localRotation = Quaternion.Euler(0, 0, -45);
+
 			// where the hand points, and how far down the menu the box is
 			m_holoDot = FxQuad(fx, Vector3.zero, 0.005f, 0.005f, FlatAt(HOLO, Order(3020, 2480))).transform;
 			m_scrollThumb = FxQuad(fx, Vector3.zero, 0.0025f, 1, FlatAt(CYAN, Order(3013, 2472))).transform;
 
 			if (m_layer >= 0) Utils.SetLayer(m_holoFrame.gameObject, m_layer);
+		}
+
+		const float HoloCloseSize = 0.02f; // metres, at hologram size 1
+		bool m_holoCloseArmed, m_holoOnClose;
+
+		// The hand points at the X.  pressed: the trigger is held, or the fingertip is pushed into it.
+		bool OnMenuClose(Hand hand, out bool pressed)
+		{
+			pressed = false;
+			if (!PointAt(hand, m_holoCanvas.transform, out Vector3 local, out float depth, out bool byLine)) return false;
+			if (!byLine && depth <= -HoloReach) return false;
+			float c = HoloCloseSize / HoloUnit; // in the menu's own units
+			if (Mathf.Abs(local.x - (ViewW * 0.5f + c * 0.8f)) > c * 0.75f || Mathf.Abs(local.y - (ViewH - c * 0.5f)) > c * 0.7f) return false;
+			pressed = TriggerHeld() || (!byLine && depth > -HoloTouch);
+			return true;
 		}
 
 		static void Shape(Transform piece, Vector3 centre, float width, float height)
@@ -736,6 +783,9 @@ namespace KerbalVR
 			Shape(m_fxEdges[1], centre + new Vector3(0, -h * 0.5f, -0.0005f), w + t, t);
 			Shape(m_fxEdges[2], centre + new Vector3(-w * 0.5f, 0, -0.0005f), t, h);
 			Shape(m_fxEdges[3], centre + new Vector3(w * 0.5f, 0, -0.0005f), t, h);
+
+			m_fxClose.localPosition = new Vector3(w * 0.5f + HoloCloseSize * 0.8f, h - HoloCloseSize * 0.5f, 0);
+			m_fxClose.localScale = Vector3.one * (m_holoOnClose ? 1.25f : 1.0f);
 
 			if (m_holoDot.gameObject.activeSelf != over) m_holoDot.gameObject.SetActive(over);
 			if (over)
