@@ -636,6 +636,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			GUILayout.Label($"Wrist screen turns toward your eyes: up to {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristFaceHead)} degrees  (0 keeps it fixed to the arm)");
+			float vrWristFaceHeadValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristFaceHead, 0.0f, 90.0f) / 5.0f) * 5.0f;
+			if (!Mathf.Approximately(vrWristFaceHeadValue, KerbalVR_WristComputer.vrWristFaceHead))
+			{
+				KerbalVR_WristComputer.vrWristFaceHead = vrWristFaceHeadValue;
+				MarkDirty();
+			}
 			GUILayout.Label($"Wrist computer follows the predicted arm: {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristArmFollow * 100)}%  (0 turns exactly with your hand)");
 			float vrWristArmFollowValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristArmFollow, 0.0f, 1.0f) * 20.0f) / 20.0f;
 			if (!Mathf.Approximately(vrWristArmFollowValue, KerbalVR_WristComputer.vrWristArmFollow))
@@ -895,6 +902,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_WristComputer.vrWristPredictArm)] = Format(KerbalVR_WristComputer.vrWristPredictArm);
 				values[nameof(KerbalVR_WristComputer.vrWristLift)] = KerbalVR_WristComputer.vrWristLift.ToString("0.###", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristSide)] = KerbalVR_WristComputer.vrWristSide.ToString("0.###", CultureInfo.InvariantCulture);
+				values[nameof(KerbalVR_WristComputer.vrWristFaceHead)] = KerbalVR_WristComputer.vrWristFaceHead.ToString("0", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristArmFollow)] = KerbalVR_WristComputer.vrWristArmFollow.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristPitch)] = KerbalVR_WristComputer.vrWristPitch.ToString("0.##", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristYaw)] = KerbalVR_WristComputer.vrWristYaw.ToString("0.##", CultureInfo.InvariantCulture);

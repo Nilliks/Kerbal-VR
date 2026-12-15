@@ -32,6 +32,7 @@ namespace KerbalVR
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
 		public static float vrWristBrightness = 1.0f; // screen brightness; the screen glows by itself and isn't darkened by shadow
 		public const float MinBrightness = 0.5f, MaxBrightness = 2.5f;
+		public static float vrWristFaceHead = 45.0f;  // degrees the screen may roll around the arm to face the eyes (0 = fixed to the arm)
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
 		public static float vrWristYaw = 0.0f;        // degrees: swings the hand end of the device sideways
@@ -52,6 +53,8 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrWristPredictArm), ref vrWristPredictArm);
 			node.TryGetValue(nameof(vrWristBrightness), ref vrWristBrightness);
 			vrWristBrightness = Mathf.Clamp(vrWristBrightness, MinBrightness, MaxBrightness);
+			node.TryGetValue(nameof(vrWristFaceHead), ref vrWristFaceHead);
+			vrWristFaceHead = Mathf.Clamp(vrWristFaceHead, 0.0f, 90.0f);
 			node.TryGetValue(nameof(vrWristArmFollow), ref vrWristArmFollow);
 			vrWristArmFollow = Mathf.Clamp01(vrWristArmFollow);
 			node.TryGetValue(nameof(vrWristPitch), ref vrWristPitch);
@@ -133,6 +136,7 @@ namespace KerbalVR
 
 		int m_page;
 		int m_listOffset;
+		float m_faceRoll; // degrees the device is rolled around the arm toward the eyes
 		bool m_confirmHelmet;
 		float m_confirmShownAt;
 		bool m_fingerDown;
@@ -378,6 +382,21 @@ namespace KerbalVR
 
 			Quaternion rotation = Quaternion.LookRotation(away, screenOut) * Quaternion.AngleAxis(vrWristTwist, Vector3.right) *
 				Quaternion.AngleAxis(vrWristYaw, Vector3.up) * Quaternion.AngleAxis(vrWristPitch, Vector3.forward);
+			// The screen rolls around the arm toward the eyes, like a watch pushed round the wrist, so it can be read
+			// without holding the arm just so.  Only so far, and smoothly.
+			if (vrWristFaceHead > 0.5f && head != null && space != null)
+			{
+				Vector3 arm = rotation * Vector3.right;
+				Vector3 outOfScreen = rotation * Vector3.up;
+				Vector3 toHead = space.InverseTransformPoint(head.transform.position) - wrist;
+				toHead -= arm * Vector3.Dot(toHead, arm);
+				float wanted = 0;
+				if (toHead.sqrMagnitude > 0.0004f) wanted = Mathf.Clamp(Vector3.SignedAngle(outOfScreen, toHead, arm), -vrWristFaceHead, vrWristFaceHead);
+				m_faceRoll = Mathf.Lerp(m_faceRoll, wanted, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
+				rotation = Quaternion.AngleAxis(m_faceRoll, arm) * rotation;
+			}
+			else m_faceRoll = 0;
+
 			// the sliders move it in its own directions: x up the arm, y off the arm (out of the screen), z sideways
 			Vector3 position = wrist + rotation * new Vector3(-vrWristUpArm, vrWristLift, vrWristSide);
 
