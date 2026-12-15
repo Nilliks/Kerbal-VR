@@ -585,9 +585,19 @@ namespace KerbalVR
 				}
 
 				// which part of the monitor it shows
-				float across = Mathf.Min(panel.pixels / Mathf.Max(Screen.width, 1), 1.0f);
+				// Zoomed out as far as the monitor goes in either direction is as far as it goes: the part shown keeps
+				// the box's own shape, so a wide or tall box is never squeezed.
 				Vector2 pulled = panel.Stretch();
-				float up = Mathf.Min(panel.pixels * aspect * pulled.y / pulled.x / Mathf.Max(Screen.height, 1), 1.0f);
+				float across = panel.pixels / Mathf.Max(Screen.width, 1);
+				float up = panel.pixels * aspect * pulled.y / pulled.x / Mathf.Max(Screen.height, 1);
+				float most = Mathf.Max(across, up);
+				if (most > 1.0f)
+				{
+					panel.pixels /= most;
+					across /= most;
+					up /= most;
+					if (!panel.detached) vrMirrorPixels = Mathf.Clamp(panel.pixels, MinMirrorPixels, MaxMirrorPixels);
+				}
 				panel.size = new Vector2(across, up);
 				if (panel == pointed && over)
 				{
