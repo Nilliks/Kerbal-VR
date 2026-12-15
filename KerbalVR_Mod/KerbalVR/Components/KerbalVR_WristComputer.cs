@@ -83,9 +83,9 @@ namespace KerbalVR
 		const float HoverDepth = -1500.0f;   // the finger dot shows from here (about 12 cm), and the trigger clicks from here
 		const float PressCooldown = 0.35f;
 
-		static readonly Color32 BG = new Color32(12, 24, 44, 255);
-		static readonly Color32 PANEL = new Color32(26, 46, 76, 255);
-		static readonly Color32 LINE = new Color32(60, 96, 136, 255);
+		static readonly Color32 BG = new Color32(22, 44, 78, 255);
+		static readonly Color32 PANEL = new Color32(40, 70, 112, 255);
+		static readonly Color32 LINE = new Color32(84, 130, 178, 255);
 		static readonly Color32 CYAN = new Color32(96, 214, 235, 255);
 		static readonly Color32 AMBER = new Color32(255, 176, 46, 255);
 		static readonly Color32 ORANGE = new Color32(255, 120, 40, 255);
