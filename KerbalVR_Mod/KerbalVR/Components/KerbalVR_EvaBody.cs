@@ -95,6 +95,9 @@ namespace KerbalVR
 			node.TryGetValue(nameof(HeadUpDisplay.vrHudFollowHead), ref HeadUpDisplay.vrHudFollowHead);
 			node.TryGetValue(nameof(HeadUpDisplay.vrHudDistance), ref HeadUpDisplay.vrHudDistance);
 			HeadUpDisplay.vrHudDistance = Mathf.Clamp(HeadUpDisplay.vrHudDistance, HeadUpDisplay.MinHudDistance, HeadUpDisplay.MaxHudDistance);
+			node.TryGetValue(nameof(HeadUpDisplay.vrCompassSide), ref HeadUpDisplay.vrCompassSide);
+			node.TryGetValue(nameof(HeadUpDisplay.vrCompassUp), ref HeadUpDisplay.vrCompassUp);
+			node.TryGetValue(nameof(HeadUpDisplay.vrCompassSize), ref HeadUpDisplay.vrCompassSize);
 			node.TryGetValue(nameof(vrEvaSmoothWalking), ref vrEvaSmoothWalking);
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
 			node.TryGetValue(nameof(VRBaseInputModule.vrMouseTakesOver), ref VRBaseInputModule.vrMouseTakesOver);
