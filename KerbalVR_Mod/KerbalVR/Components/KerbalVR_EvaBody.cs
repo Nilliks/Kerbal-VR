@@ -105,6 +105,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrEvaQuickStop), ref vrEvaQuickStop);
 			node.TryGetValue(nameof(VRBaseInputModule.vrMouseTakesOver), ref VRBaseInputModule.vrMouseTakesOver);
 			node.TryGetValue(nameof(UISystem.vrMenusOnMonitorHeadsetOff), ref UISystem.vrMenusOnMonitorHeadsetOff);
+			node.TryGetValue(nameof(UISystem.vrEscMenuOnMonitor), ref UISystem.vrEscMenuOnMonitor);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrEvaInstantMovingJump), ref vrEvaInstantMovingJump);
@@ -189,6 +190,29 @@ namespace KerbalVR
 			m_instantJump = active && vrEvaInstantJump && m_eva.On_jump_complete != null;
 		}
 		bool m_instantJump;
+		const double TakeOffSeconds = 0.2;
+
+		// Called right after the game has set its own wait for this jump, so the push comes on the very next frame.
+		internal void JumpStarted()
+		{
+			if (!m_activeNow || !m_instantJump || m_eva == null || m_eva.On_jump_complete == null) return;
+			bool standing = System.Math.Abs(m_eva.On_jump_complete.TimerDuration - 0.2) < 0.001;
+			if (standing || (vrEvaInstantMovingJump && vrEvaGroundUnderFeetOnly)) m_eva.On_jump_complete.TimerDuration = 0.0;
+		}
+
+		// Once per kerbal: what the other mods draw over the finished solid things on the camera we look through
+		// (shadow, haze, clouds).  Anything drawn with the solid things is under these.
+		bool m_passesLogged;
+		void LogPasses(Camera camera)
+		{
+			if (m_passesLogged || FlightCamera.fetch == null || camera != FlightCamera.fetch.mainCamera) return;
+			if (camera.stereoActiveEye != Camera.MonoOrStereoscopicEye.Right) return; // by the second eye all of them are on
+			m_passesLogged = true;
+			var names = new List<string>();
+			foreach (var when in new[] { UnityEngine.Rendering.CameraEvent.AfterForwardOpaque, UnityEngine.Rendering.CameraEvent.BeforeImageEffectsOpaque, UnityEngine.Rendering.CameraEvent.BeforeForwardAlpha })
+				foreach (var buffer in camera.GetCommandBuffers(when)) names.Add(when + ": " + buffer.name);
+			Utils.Log($"Camera '{camera.name}' draws by {camera.actualRenderingPath}; passes over the solid things: {(names.Count > 0 ? string.Join("; ", names.ToArray()) : "none")}");
+		}
 
 		// A few log lines per jump (each change of state for 1.5 s after the jump starts), to see from a play session
 		// what the game does with a jump: which states it goes through and when the upward speed comes and goes.
@@ -362,7 +386,13 @@ namespace KerbalVR
 			Rigidbody body = m_eva.part != null ? m_eva.part.rb : null;
 			if (body == null || m_eva.fsm == null) return false;
 			Vector3 up = FlightGlobals.getUpAxis(m_eva.transform.position);
-			if (m_eva.fsm.CurrentState == m_eva.st_idle_fl && Vector3.Dot(body.velocity, up) > 0.5f) return true;
+			if (m_eva.fsm.CurrentState == m_eva.st_idle_fl)
+			{
+				if (Vector3.Dot(body.velocity, up) > 0.5f) return true;
+				// just pushed off: the push only works from the next physics step on, and the craft or slope beside it
+				// can slow the first ones, so for a moment no touch counts as having landed again
+				if (m_eva.fsm.LastEvent == m_eva.On_jump_complete && m_eva.fsm.TimeAtCurrentState < TakeOffSeconds) return true;
+			}
 			if (m_lastSupport < 0 || body.IsSleeping()) return false;
 			return Time.fixedTime - m_lastSupport > 0.1f;
 		}
@@ -402,6 +432,11 @@ namespace KerbalVR
 
 		void OnCameraPreCull(Camera camera)
 		{
+			if (m_activeNow && !m_passesLogged)
+			{
+				try { LogPasses(camera); } catch (Exception) { m_passesLogged = true; }
+			}
+
 			// again right before each camera draws, in case the kerbal moved after our LateUpdate
 			if (m_activeNow || m_eyeAnchorTurned)
 			{
@@ -861,6 +896,17 @@ namespace KerbalVR
 			Restore();
 			if (m_uprightHooked) { m_uprightHooked = false; Camera.onPreCull -= OnCameraPreCull; }
 			if (m_helmet != null) Destroy(m_helmet);
+		}
+	}
+
+	[HarmonyPatch(typeof(KerbalEVA), "jump_OnEnter")]
+	class KerbalEVA_JumpOnEnter_Patch
+	{
+		static void Postfix(KerbalEVA __instance)
+		{
+			if (!Core.IsVrRunning) return;
+			var body = __instance.GetComponent<KerbalVR_EvaBody>();
+			if (body != null) body.JumpStarted();
 		}
 	}
 
