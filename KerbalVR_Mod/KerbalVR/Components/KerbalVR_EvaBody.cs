@@ -391,7 +391,8 @@ namespace KerbalVR
 				UpdateNoFalling(active);
 				UpdateInstantJump(active);
 				KeepUpright();
-				UpdateNearClip(active);
+				// also in third person on a spacewalk: the hands and what they hold come close to the camera there too
+				UpdateNearClip(Core.IsVrRunning && m_eva != null && Scene.GetKerbalEVA() == m_eva);
 
 				if (!hideBody && !realisticHelmet && m_forcedOff.Count == 0 && m_helmet == null && m_nearClipCamera == null) return;
 
