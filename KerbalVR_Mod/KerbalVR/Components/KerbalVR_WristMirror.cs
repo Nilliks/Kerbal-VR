@@ -29,6 +29,7 @@ namespace KerbalVR
 		public static float vrMirrorPixels = 1643;    // how many of the monitor's pixels fit across the box (fewer = bigger picture)
 		public const float MinMirrorPixels = 500, MaxMirrorPixels = 4000;
 		public static bool vrMirrorKeepMonitor = true; // the monitor keeps showing the game while the flat screen is on
+		public static bool vrMirrorBackgroundClicks = true; // a press brings the game's window to the front for the click, then gives the front back
 		public static int vrMirrorFlip = -1;          // -1 = work it out, 0 = as copied, 1 = upside down
 
 		const float MirrorWidth = 0.26f, MirrorHeight = 0.18f; // the box, in the model's metres at hologram size 1
@@ -50,7 +51,8 @@ namespace KerbalVR
 			public bool pinned;                                // fixed to the ship (or the ground) as a tablet, not carried along with the wearer
 			public Transform pin;                              // the pin button under the X
 			public GameObject pinMark, tablet;                 // the button's lit middle, and the tablet's case
-			public int layer = -1;                             // the layer it was last drawn on
+			public Tablet record;                              // a pinned one is kept in the saved game
+			public Transform recordHome;                       // what it was fixed to when that was written down
 
 			// how much wider or taller than its base shape it has been pulled
 			public Vector2 Stretch()
@@ -170,6 +172,7 @@ namespace KerbalVR
 			node.TryGetValue(nameof(vrMirrorPixels), ref vrMirrorPixels);
 			vrMirrorPixels = Mathf.Clamp(vrMirrorPixels, MinMirrorPixels, MaxMirrorPixels);
 			node.TryGetValue(nameof(vrMirrorFlip), ref vrMirrorFlip);
+			node.TryGetValue(nameof(vrMirrorBackgroundClicks), ref vrMirrorBackgroundClicks);
 		}
 
 		#region The real mouse
@@ -189,6 +192,12 @@ namespace KerbalVR
 		[DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
 		[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int max);
 		[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int max);
+		[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+		[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+		[DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+		[DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+		static readonly IntPtr WindowTopmost = new IntPtr(-1), WindowNotTopmost = new IntPtr(-2);
+		const uint KeepSize = 0x0001, KeepPlace = 0x0002, NoActivate = 0x0010;
 		const uint MouseLeftDown = 0x0002, MouseLeftUp = 0x0004, RootWindow = 2;
 		static bool s_mouseFailed;
 		static IntPtr s_gameWindow;
@@ -229,6 +238,52 @@ namespace KerbalVR
 			if (s_gameWindow == IntPtr.Zero) return false;
 			IntPtr top = WindowFromPoint(point);
 			return top == s_gameWindow || GetAncestor(top, RootWindow) == s_gameWindow;
+		}
+
+		// A press made while another program is in front.  The real mouse can only press what is on top, so the game's
+		// window is brought to the front for the press, and the program that was in front gets the front (and the
+		// keyboard) back a moment after the button is let go.  Nothing on the monitor matters to someone in the headset.
+		IntPtr m_frontOwner;
+		int m_frontBackFrame = -1;
+		void BorrowFront(Vector2 spot)
+		{
+			if (!vrMirrorBackgroundClicks || s_mouseFailed || s_gameWindow == IntPtr.Zero) return;
+			try
+			{
+				IntPtr front = GetForegroundWindow();
+				bool gameInFront = front == s_gameWindow || (front != IntPtr.Zero && GetAncestor(front, RootWindow) == s_gameWindow);
+				bool covered = !MouseIsSafe(spot);
+				if (gameInFront && !covered) return;
+				if (!gameInFront && front != IntPtr.Zero && m_frontOwner == IntPtr.Zero) m_frontOwner = front;
+				m_frontBackFrame = -1;
+				// above the other windows without taking the keyboard, then an ordinary window again
+				SetWindowPos(s_gameWindow, WindowTopmost, 0, 0, 0, 0, KeepSize | KeepPlace | NoActivate);
+				SetWindowPos(s_gameWindow, WindowNotTopmost, 0, 0, 0, 0, KeepSize | KeepPlace | NoActivate);
+				bool taken = SetForegroundWindow(s_gameWindow); // Windows may refuse this; the click itself then does it
+				Utils.Log("Wrist flat screen press with the game " + (gameInFront ? "in front but covered" : "behind another program") + ": window raised, front " + (taken ? "taken" : "not given"));
+			}
+			catch (Exception e)
+			{
+				Utils.LogWarning("Wrist flat screen can't bring the game's window forward: " + e.Message);
+				m_frontOwner = IntPtr.Zero;
+			}
+		}
+
+		// called every frame: gives the front back once the press is over
+		void ReturnFront()
+		{
+			if (m_frontOwner == IntPtr.Zero) return;
+			if (m_pressPending || m_mouseDown) { m_frontBackFrame = -1; return; }
+			if (m_frontBackFrame < 0) { m_frontBackFrame = Time.frameCount + 4; return; } // the game gets a few frames to take the click in
+			if (Time.frameCount < m_frontBackFrame) return;
+			IntPtr owner = m_frontOwner;
+			m_frontOwner = IntPtr.Zero;
+			m_frontBackFrame = -1;
+			try
+			{
+				if (IsWindow(owner) && owner != s_gameWindow) SetForegroundWindow(owner);
+			}
+			catch (Exception e) { Utils.LogWarning("Wrist flat screen can't give the front back: " + e.Message); }
 		}
 
 		// The title of whatever window lies over that spot of the game's picture on the monitor; empty when it can't be told.
@@ -283,7 +338,7 @@ namespace KerbalVR
 			label.color = AMBER;
 			label.text = words;
 			label.fontMaterial.renderQueue = Late(2484); // its own copy of the lettering's material, in front of the strip
-			if (panel.layer >= 0) Utils.SetLayer(m_notice, panel.layer);
+			Utils.SetLayer(m_notice, panel.fx.layer);
 			Destroy(m_notice, 4.0f);
 		}
 
@@ -406,6 +461,7 @@ namespace KerbalVR
 		{
 			Hand leftHand = InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null;
 			Transform room = m_root.transform.parent != null ? m_root.transform.parent.parent : null; // what the hands move in
+			ReturnFront();
 
 			// boxes whose objects went with a rebuilt wrist computer, or that were left in a room the hands are no
 			// longer in (inside to outside), are gone
@@ -418,6 +474,8 @@ namespace KerbalVR
 				if (!lost && panel.detached && !panel.pinned && panel != m_grabPanel && (room == null || panel.fx.transform.parent != room)) lost = true;
 				if (lost) ClosePanel(panel);
 			}
+			try { UpdateTablets(); }
+			catch (Exception e) { Utils.LogWarning("Wrist tablets: " + e.Message); m_nextTabletSync = Time.unscaledTime + 10.0f; }
 
 			FindGameWindow();
 			Panel docked = Docked();
@@ -561,6 +619,7 @@ namespace KerbalVR
 					{
 						Utils.Log("Wrist flat screen closed with its X, " + (m_panels.Count - 1) + " left");
 						if (!pointed.detached) m_mirrorWanted = false;
+						ForgetTablet(pointed);
 						ClosePanel(pointed);
 						return;
 					}
@@ -655,6 +714,7 @@ namespace KerbalVR
 					m_pressFrames = 0;
 					m_mouseDownAt = Time.unscaledTime;
 					m_mouseDownSpot = spot;
+					BorrowFront(spot);
 				}
 				float held = Time.unscaledTime - m_mouseDownAt;
 				if (m_pressPending)
@@ -1179,7 +1239,11 @@ namespace KerbalVR
 			{
 				for (int i = m_panels.Count - 1; i >= 0; i--)
 				{
-					if (m_panels[i].detached && m_panels[i] != m_grabPanel) ClosePanel(m_panels[i]);
+					if (m_panels[i].detached && m_panels[i] != m_grabPanel)
+					{
+						ForgetTablet(m_panels[i]);
+						ClosePanel(m_panels[i]);
+					}
 				}
 			});
 			Label(m_content, 22, 240, 448, 22, "Toolbar and mod windows, above the wrist", DIM, TextAlignmentOptions.Center, 4);
