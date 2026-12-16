@@ -232,6 +232,7 @@ namespace KerbalVR
 				if (m_hologramOn) StopHologram(leftHand);
 				if (m_mirrorShowing) HideMirror();
 				if (m_root != null && m_root.activeSelf) m_root.SetActive(false);
+				DropHeldShape();
 				return;
 			}
 
