@@ -195,6 +195,9 @@ namespace KerbalVR
 		[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 		[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 		[DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+		[DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+		[DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
+		const int ShowRestore = 9;
 		[DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 		static readonly IntPtr WindowTopmost = new IntPtr(-1), WindowNotTopmost = new IntPtr(-2);
 		const uint KeepSize = 0x0001, KeepPlace = 0x0002, NoActivate = 0x0010;
@@ -245,6 +248,8 @@ namespace KerbalVR
 		// keyboard) back a moment after the button is let go.  Nothing on the monitor matters to someone in the headset.
 		IntPtr m_frontOwner;
 		int m_frontBackFrame = -1;
+		bool m_frontBorrowed;                // the press that is waiting had to bring the window forward
+		const float FrontPatience = 2.0f;    // seconds it may take until the window is there
 		void BorrowFront(Vector2 spot)
 		{
 			if (!vrMirrorBackgroundClicks || s_mouseFailed || s_gameWindow == IntPtr.Zero) return;
@@ -256,11 +261,15 @@ namespace KerbalVR
 				if (gameInFront && !covered) return;
 				if (!gameInFront && front != IntPtr.Zero && m_frontOwner == IntPtr.Zero) m_frontOwner = front;
 				m_frontBackFrame = -1;
+				m_frontBorrowed = true;
+				// the game minimises itself in full screen when another program gets the front; that takes a moment to undo
+				bool minimised = IsIconic(s_gameWindow);
+				if (minimised) ShowWindowAsync(s_gameWindow, ShowRestore);
 				// above the other windows without taking the keyboard, then an ordinary window again
 				SetWindowPos(s_gameWindow, WindowTopmost, 0, 0, 0, 0, KeepSize | KeepPlace | NoActivate);
 				SetWindowPos(s_gameWindow, WindowNotTopmost, 0, 0, 0, 0, KeepSize | KeepPlace | NoActivate);
 				bool taken = SetForegroundWindow(s_gameWindow); // Windows may refuse this; the click itself then does it
-				Utils.Log("Wrist flat screen press with the game " + (gameInFront ? "in front but covered" : "behind another program") + ": window raised, front " + (taken ? "taken" : "not given"));
+				Utils.Log("Wrist flat screen press with the game " + (gameInFront ? "in front but covered" : "behind another program") + (minimised ? ", minimised" : "") + ": window raised, front " + (taken ? "taken" : "not given"));
 			}
 			catch (Exception e)
 			{
@@ -276,12 +285,22 @@ namespace KerbalVR
 			if (m_pressPending || m_mouseDown) { m_frontBackFrame = -1; return; }
 			if (m_frontBackFrame < 0) { m_frontBackFrame = Time.frameCount + 4; return; } // the game gets a few frames to take the click in
 			if (Time.frameCount < m_frontBackFrame) return;
+			GiveFrontBack();
+		}
+
+		// Only undoes what the press did: when the wearer has gone to a third program meanwhile, that one keeps the front.
+		void GiveFrontBack()
+		{
 			IntPtr owner = m_frontOwner;
 			m_frontOwner = IntPtr.Zero;
 			m_frontBackFrame = -1;
+			if (owner == IntPtr.Zero || owner == s_gameWindow) return;
 			try
 			{
-				if (IsWindow(owner) && owner != s_gameWindow) SetForegroundWindow(owner);
+				if (!IsWindow(owner)) return;
+				IntPtr front = GetForegroundWindow();
+				if (front == s_gameWindow) SetForegroundWindow(owner);
+				else if (front == owner) SetWindowPos(s_gameWindow, owner, 0, 0, 0, 0, KeepSize | KeepPlace | NoActivate); // it kept the keyboard: only put the game behind it again
 			}
 			catch (Exception e) { Utils.LogWarning("Wrist flat screen can't give the front back: " + e.Message); }
 		}
@@ -714,6 +733,7 @@ namespace KerbalVR
 					m_pressFrames = 0;
 					m_mouseDownAt = Time.unscaledTime;
 					m_mouseDownSpot = spot;
+					m_frontBorrowed = false;
 					BorrowFront(spot);
 				}
 				float held = Time.unscaledTime - m_mouseDownAt;
@@ -721,7 +741,9 @@ namespace KerbalVR
 				{
 					// Unity changes over to the game's own mouse handling only when the pointer moves, and lets nothing
 					// through in the frame it does.  So the pointer wiggles by a pixel first and the press comes after.
-					m_pressFrames++;
+					// (a window that is only now coming forward can't be pointed at yet: the count starts when it is there)
+					if (m_frontBorrowed && held < FrontPatience && !MouseIsSafe(m_mouseDownSpot)) m_pressFrames = 0;
+					else m_pressFrames++;
 					bool ready = m_pressFrames >= PressWaitFrames;
 					float wiggle = ready || m_pressFrames % 2 == 0 ? 0 : (m_mouseDownSpot.x > 2 ? -2 : 2);
 					MoveMouse(m_mouseDownSpot + new Vector2(wiggle, 0));
@@ -987,6 +1009,7 @@ namespace KerbalVR
 				MouseButton(false);
 			}
 			m_pressPending = false;
+			GiveFrontBack(); // nothing calls ReturnFront while this is hidden
 			StickSet(false);
 			if (m_mirrorCopy != null) StopCoroutine(m_mirrorCopy);
 			m_mirrorCopy = null;

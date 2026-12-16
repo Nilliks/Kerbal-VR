@@ -52,6 +52,17 @@ namespace KerbalVR
 		const int MaxKeptTablets = 40;
 		float m_nextTabletSync;
 
+		// Room for one more.  Tablets of ships that are long gone stay in the list, so the oldest that isn't showing
+		// makes way when it is full.
+		static bool TabletRoom()
+		{
+			if (s_tablets.Count < MaxKeptTablets) return true;
+			int oldest = s_tablets.FindIndex(tablet => tablet.panel == null || tablet.panel.fx == null);
+			if (oldest < 0) return false;
+			s_tablets.RemoveAt(oldest);
+			return true;
+		}
+
 		internal static void ForgetAllTablets()
 		{
 			s_tablets.Clear();
@@ -169,6 +180,7 @@ namespace KerbalVR
 			foreach (Panel panel in m_panels)
 			{
 				if (panel.fx == null) continue;
+				if (panel.record != null && !s_tablets.Contains(panel.record)) panel.record = null; // the list was read anew
 				if (!panel.pinned)
 				{
 					ForgetTablet(panel); // unpinned: carried again
@@ -187,7 +199,7 @@ namespace KerbalVR
 					}
 					if (panel.record == null)
 					{
-						if (s_tablets.Count >= MaxKeptTablets) continue;
+						if (!TabletRoom()) continue;
 						panel.record = new Tablet { panel = panel };
 						s_tablets.Add(panel.record);
 					}
