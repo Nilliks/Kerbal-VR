@@ -28,7 +28,7 @@ namespace KerbalVR
 		public static float vrWristScale = 1.4f;      // 1 = sized for a real forearm
 		public const float MinWristSize = 0.4f, MaxWristSize = 2.0f;
 		public static float vrWristUpArm = 0.08f;     // metres from the wrist back toward the elbow
-		public const float MinAlongArm = -0.30f, MaxAlongArm = 0.40f;
+		public const float MinAlongArm = -0.45f, MaxAlongArm = 0.45f; // as far as the device can be locked on by hand, whichever way it is turned
 		public static bool vrWristPredictArm = true;  // work out where the forearm is from the head and hand, instead of fixing the device to the hand
 		public static float vrWristBrightness = 1.3f; // screen brightness; the screen glows by itself and isn't darkened by shadow
 		public const float MinBrightness = 0.5f, MaxBrightness = 2.5f;
@@ -40,7 +40,7 @@ namespace KerbalVR
 		public const float MinWristTilt = -180.0f, MaxWristTilt = 180.0f; // all the way round: the device can be set on the arm by hand at any angle
 		public static float vrWristLift = -0.04f;     // metres off the arm, out of the screen
 		public static float vrWristSide = -0.005f;    // metres sideways across the arm
-		public const float MinWristOffset = -0.30f, MaxWristOffset = 0.30f;
+		public const float MinWristOffset = -0.45f, MaxWristOffset = 0.45f;
 		public static float vrWristTwist = 5.0f;      // degrees turned around the arm, like turning a bracelet
 		public const float MinTwist = -180.0f, MaxTwist = 180.0f;
 
@@ -175,8 +175,7 @@ namespace KerbalVR
 			}
 			if (s_current == this) s_current = null;
 			DropHeldShape();
-			if (m_deviceHolder != null) Destroy(m_deviceHolder.gameObject);
-			DropGroundSpot();
+			DestroyDeviceHolder();
 			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
 			try { DestroyHologramPicture(); } catch (Exception e) { Utils.LogWarning("Wrist hologram picture could not be put away: " + e.Message); }
 			if (m_root != null) Destroy(m_root);
@@ -249,7 +248,6 @@ namespace KerbalVR
 				Build();
 				DeviceBackOnArm(null); // a new device is on the arm
 			}
-			if (!DeviceOffArm && m_root.transform.parent != leftHand.transform) m_root.transform.SetParent(leftHand.transform, false);
 			if (!m_root.activeSelf) m_root.SetActive(true);
 
 			if (eva != m_eva || !m_evaKnown)
@@ -265,6 +263,7 @@ namespace KerbalVR
 
 			Place(leftHand);
 			UpdateDeviceGrab(leftHand, rightHand);
+			if (!DeviceOffArm && m_root.transform.parent != leftHand.transform) Place(leftHand); // it just came back
 			MatchLayer(leftHand);
 
 			if (m_confirmHelmet && Time.unscaledTime - m_confirmShownAt > 10.0f) m_confirmHelmet = false;
@@ -430,6 +429,8 @@ namespace KerbalVR
 			m_placeBase = Quaternion.AngleAxis(m_faceRoll, towardHand) * onArm;
 			m_placeKnown = space != null;
 			if (DeviceOffArm) return; // in a hand or lying somewhere
+
+			if (m_root.transform.parent != hand) m_root.transform.SetParent(hand, false);
 
 			// kept relative to the hand, so it moves with the hand when the hand is updated again just before drawing
 			m_root.transform.localRotation = Quaternion.Inverse(handRotation) * rotation;
@@ -1344,6 +1345,14 @@ namespace KerbalVR
 
 		void Touch(Hand rightHand)
 		{
+			if (m_deviceHand == rightHand)
+			{
+				// the hand that carries the device doesn't press its buttons
+				if (m_fingerDot.gameObject.activeSelf) m_fingerDot.gameObject.SetActive(false);
+				m_fingerDown = true;
+				return;
+			}
+
 			// the spot is where the hand points, or the fingertip itself once it is close to the glass
 			bool pointing = PointAt(rightHand, m_screen, out Vector3 finger, out float tipMetres, out bool byLine);
 			float depth = m_screen.InverseTransformPoint(rightHand.FingertipPosition).z; // the fingertip, in screen pixels

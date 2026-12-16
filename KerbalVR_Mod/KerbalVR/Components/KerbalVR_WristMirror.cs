@@ -588,7 +588,7 @@ namespace KerbalVR
 					nearest = Mathf.Min(nearest, (menuSpot - rightHand.transform.position).sqrMagnitude);
 				}
 			}
-			if (!carried && rightHand != null)
+			if (!carried && rightHand != null && m_deviceHand != rightHand)
 			{
 				foreach (Panel panel in m_panels)
 				{

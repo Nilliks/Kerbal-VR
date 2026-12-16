@@ -257,6 +257,7 @@ namespace KerbalVR
 			KerbalVR_WristComputer wrist = s_current;
 			if (wrist == null || !wrist.m_hologramOn || wrist.m_holoCanvas == null || hand == null || hand.handType != SteamVR_Input_Sources.RightHand) return false;
 
+			if (wrist.m_deviceHand == hand) return true; // carrying the device, not pointing
 			bool over = wrist.FingerOnHologram(hand, out worldPoint, out float depth);
 			// the trigger clicks from a distance; pushing the fingertip into the hologram clicks too
 			pressed = over && (TriggerHeld() || depth > -HoloTouch);
@@ -426,12 +427,13 @@ namespace KerbalVR
 			bool over = false;
 			Vector3 point = Vector3.zero;
 			float depth = -1;
-			if (rightHand != null) over = FingerOnHologram(rightHand, out point, out depth);
+			bool free = rightHand != null && m_deviceHand != rightHand; // not carrying the device
+			if (free) over = FingerOnHologram(rightHand, out point, out depth);
 			if (over) s_overHologramFrame = Time.frameCount;
 
 			// the X beside the top right corner closes the menu; the press has to start on the X
 			bool closePress = false;
-			bool onClose = !over && rightHand != null && m_holoGrabHand == null && OnMenuClose(rightHand, out closePress);
+			bool onClose = !over && free && m_holoGrabHand == null && OnMenuClose(rightHand, out closePress);
 			if (!onClose) m_holoCloseArmed = false;
 			else
 			{
@@ -466,7 +468,7 @@ namespace KerbalVR
 			LayOutMenus();
 			UpdateHologramPicture(canvas);
 			UpdateHologramFx(over, point, over && (TriggerHeld() || depth > -HoloTouch));
-			if (vrHologramCloseOnLower && LoweredWrist()) CloseMenus();
+			if (vrHologramCloseOnLower && !DeviceOffArm && LoweredWrist()) CloseMenus();
 		}
 
 		// The menus side by side from the box's top left corner, moved by the scroll.

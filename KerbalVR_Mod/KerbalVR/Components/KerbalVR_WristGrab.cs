@@ -24,52 +24,77 @@ namespace KerbalVR
 		bool m_placeKnown;
 
 		Hand m_deviceHand;        // the hand that holds it
-		Transform m_deviceHolder; // what it hangs on while it is off the arm and not in a hand
-		Vector3 m_deviceRest;     // where it comes to rest, in the holder's parent
-		bool m_deviceFalling;
-		float m_deviceFallSpeed;
+		Vector3 m_takenPlace;     // where and how it was on the arm when it was taken, in the play space
+		Quaternion m_takenTurn;
+		float m_takenAt = -1;     // when; below 0 = not taken from the arm
 		readonly bool[] m_deviceGripWas = new bool[2];
 
-		// Lying on the ground it hangs on a spot of its own, put back every frame from its latitude, longitude and
-		// height: the planet's own middle is too far away to measure centimetres from.
-		Transform m_groundSpot;
+		// Off the arm and in no hand it hangs on a holder of its own, put every frame where the thing it lies on is.  It is
+		// never made a child of that thing: the game's menu canvas can hang beside the device, and would be destroyed with it.
+		Transform m_deviceHolder;
+		bool m_deviceLoose, m_deviceFalling;
+		float m_deviceFallSpeed;
+		Transform m_looseOn;              // the part or the cabin; none = the ground
+		Vector3 m_looseAt, m_looseRest;   // where it is and where it comes to rest, in that thing's own measure
+		Quaternion m_looseTurn = Quaternion.identity, m_looseRestTurn = Quaternion.identity;
+
+		// On the ground the place is a latitude, longitude and height: the planet's own middle is too far away to measure
+		// centimetres from.
 		double m_groundLatitude, m_groundLongitude, m_groundAltitude;
-		Quaternion m_groundTurn = Quaternion.identity;
 		CelestialBody m_groundBody;
 
-		void DropGroundSpot()
-		{
-			if (m_groundSpot != null) Destroy(m_groundSpot.gameObject);
-			m_groundSpot = null;
-			m_groundBody = null;
-		}
+		static readonly RaycastHit[] s_fallHits = new RaycastHit[32];
 
 		/// <summary>The wrist computer is in a hand or lying somewhere, not on the arm.</summary>
-		bool DeviceOffArm => m_deviceHand != null || m_deviceHolder != null;
+		bool DeviceOffArm => m_deviceHand != null || m_deviceLoose;
 
 		static void LoadGrab(ConfigNode node)
 		{
 			node.TryGetValue(nameof(vrWristGrab), ref vrWristGrab);
 		}
 
+		// Place() hangs it on the arm again.
 		void DeviceBackOnArm(string why)
 		{
 			m_deviceHand = null;
+			m_deviceLoose = false;
 			m_deviceFalling = false;
-			if (m_deviceHolder != null)
-			{
-				if (m_root != null && m_root.transform.parent == m_deviceHolder) m_root.transform.SetParent(null, true);
-				Destroy(m_deviceHolder.gameObject);
-				m_deviceHolder = null;
-			}
-			DropGroundSpot();
+			m_looseOn = null;
+			m_groundBody = null;
 			if (why != null) Utils.Log("Wrist computer back on the arm: " + why);
 		}
+
+		void DestroyDeviceHolder()
+		{
+			if (m_deviceHolder == null) return;
+			// the game's menus must not go with it
+			if (s_menuAnchor != null && s_menuAnchor.IsChildOf(m_deviceHolder)) s_menuAnchor.SetParent(null, false);
+			Destroy(m_deviceHolder.gameObject);
+			m_deviceHolder = null;
+			m_deviceLoose = false;
+		}
+
+		// from the measure of the thing it lies on to the world, and back
+		Vector3 LooseToWorld(Vector3 local)
+		{
+			if (m_looseOn != null) return m_looseOn.TransformPoint(local);
+			return (Vector3)m_groundBody.GetWorldSurfacePosition(m_groundLatitude, m_groundLongitude, m_groundAltitude) + (Quaternion)m_groundBody.bodyTransform.rotation * local;
+		}
+
+		Vector3 WorldToLoose(Vector3 world)
+		{
+			if (m_looseOn != null) return m_looseOn.InverseTransformPoint(world);
+			Vector3 spot = m_groundBody.GetWorldSurfacePosition(m_groundLatitude, m_groundLongitude, m_groundAltitude);
+			return Quaternion.Inverse(m_groundBody.bodyTransform.rotation) * (world - spot);
+		}
+
+		Quaternion LooseRotation => m_looseOn != null ? m_looseOn.rotation : m_groundBody.bodyTransform.rotation;
 
 		// The hand is close enough to the device to take it, and closer to it than to a box docked above it.
 		bool NearDevice(Hand hand)
 		{
-			if (hand == null) return false;
+			// a grip that holds a ladder or something in the cabin is that thing's
+			if (hand == null || hand.heldObject != null) return false;
 			Transform root = m_root.transform;
 			Vector3 middle = root.TransformPoint(new Vector3(0, 0.02f, 0));
 			float reach = DeviceGrabReach * Mathf.Max(hand.transform.lossyScale.x, 1e-6f) * Mathf.Max(1.0f, vrWristScale);
@@ -96,46 +121,54 @@ namespace KerbalVR
 			if (m_deviceHand == null)
 			{
 				// lying somewhere: it falls, rests, and comes back by itself when it is left far behind
-				if (m_deviceHolder != null)
+				if (m_deviceLoose)
 				{
-					Camera head = HeadCamera();
-					float metre = Mathf.Max(leftHand.transform.lossyScale.x, 1e-6f);
-					if (m_deviceHolder.parent == null) { DeviceBackOnArm("what it lay on is gone"); return; }
-					if (m_groundSpot != null)
-					{
-						if (m_groundBody == null || m_groundBody != FlightGlobals.currentMainBody) { DeviceBackOnArm("another world"); return; }
-						m_groundSpot.position = m_groundBody.GetWorldSurfacePosition(m_groundLatitude, m_groundLongitude, m_groundAltitude);
-						m_groundSpot.rotation = m_groundBody.bodyTransform.rotation * m_groundTurn;
-					}
-					if (head != null && Vector3.Distance(head.transform.position, m_root.transform.position) > LooseTooFar * metre) { DeviceBackOnArm("left far behind"); return; }
+					if (m_looseOn == null && m_groundBody == null) { DeviceBackOnArm("what it lay on is gone"); return; }
+					if (m_looseOn == null && m_groundBody != FlightGlobals.currentMainBody) { DeviceBackOnArm("another world"); return; }
+					Vector3 at = LooseToWorld(m_looseAt);
 					if (m_deviceFalling)
 					{
-						Vector3 gee = FlightGlobals.getGeeForceAtPosition(m_deviceHolder.position);
-						m_deviceFallSpeed += (float)gee.magnitude * Time.deltaTime;
-						float unit = Mathf.Max(m_deviceHolder.parent.lossyScale.x, 1e-6f);
-						m_deviceHolder.localPosition = Vector3.MoveTowards(m_deviceHolder.localPosition, m_deviceRest, m_deviceFallSpeed * Time.deltaTime / unit);
-						if ((m_deviceHolder.localPosition - m_deviceRest).sqrMagnitude < 1e-8f) m_deviceFalling = false;
+						m_deviceFallSpeed += (float)FlightGlobals.getGeeForceAtPosition(at).magnitude * Time.deltaTime;
+						Vector3 rest = LooseToWorld(m_looseRest);
+						at = Vector3.MoveTowards(at, rest, m_deviceFallSpeed * Time.deltaTime);
+						m_looseAt = WorldToLoose(at);
+						m_looseTurn = Quaternion.RotateTowards(m_looseTurn, m_looseRestTurn, 360.0f * Time.deltaTime);
+						if ((at - rest).sqrMagnitude < 1e-8f)
+						{
+							m_looseAt = m_looseRest;
+							m_looseTurn = m_looseRestTurn;
+							m_deviceFalling = false;
+						}
 					}
+					m_deviceHolder.position = at;
+					m_deviceHolder.rotation = LooseRotation * m_looseTurn;
+					Camera head = HeadCamera();
+					if (head != null && Vector3.Distance(head.transform.position, at) > LooseTooFar * Mathf.Max(leftHand.transform.lossyScale.x, 1e-6f)) { DeviceBackOnArm("left far behind"); return; }
 				}
 
 				if (m_grabPanel != null || m_holoGrabHand != null) return; // the hands are busy with a box
 				// on the arm it rides the left hand, so only the right hand can take it; lying loose, either hand
 				Hand taker = null;
 				if (rightPressed && NearDevice(rightHand)) taker = rightHand;
-				else if (leftPressed && m_deviceHolder != null && NearDevice(leftHand)) taker = leftHand;
+				else if (leftPressed && m_deviceLoose && NearDevice(leftHand)) taker = leftHand;
 				if (taker == null) return;
 
+				Transform room = leftHand.transform.parent;
+				m_takenAt = !m_deviceLoose && room != null ? Time.unscaledTime : -1;
+				if (m_takenAt >= 0)
+				{
+					m_takenPlace = room.InverseTransformPoint(m_root.transform.position) - m_placeWrist;
+					m_takenTurn = Quaternion.Inverse(room.rotation) * m_root.transform.rotation;
+				}
+				DeviceBackOnArm(null); // no longer lying anywhere
 				m_deviceHand = taker;
-				m_deviceFalling = false;
 				m_root.transform.SetParent(taker.transform, true);
-				if (m_deviceHolder != null) { Destroy(m_deviceHolder.gameObject); m_deviceHolder = null; }
-				DropGroundSpot();
 				HapticUtils.Light(taker.handType);
 				return;
 			}
 
-			bool held = m_deviceHand == rightHand ? rightGrip : leftGrip;
-			if (held && m_deviceHand.gameObject.activeInHierarchy) return;
+			if (!m_deviceHand.gameObject.activeInHierarchy) { DeviceBackOnArm("the hand that held it is gone"); return; }
+			if (m_deviceHand == rightHand ? rightGrip : leftGrip) return;
 
 			// let go
 			Hand was = m_deviceHand;
@@ -145,6 +178,13 @@ namespace KerbalVR
 
 			Vector3 place = space.InverseTransformPoint(m_root.transform.position);
 			Quaternion turn = Quaternion.Inverse(space.rotation) * m_root.transform.rotation;
+			// Pointing at the screen is often done with the other fingers closed on the grip: a short squeeze that didn't
+			// move it must not spoil the place it was set to.
+			if (m_takenAt >= 0 && Time.unscaledTime - m_takenAt < 0.35f && Vector3.Distance(place - m_placeWrist, m_takenPlace) < 0.03f && Quaternion.Angle(turn, m_takenTurn) < 15.0f)
+			{
+				DeviceBackOnArm("only a short squeeze, its place is kept");
+				return;
+			}
 			if (was == leftHand)
 			{
 				// put on with the hand that wears it: it goes back where it was set
@@ -154,7 +194,7 @@ namespace KerbalVR
 
 			// how far from the forearm: the line from the wrist back toward the elbow
 			Vector3 along = -m_placeToward.normalized;
-			float t = Mathf.Clamp(Vector3.Dot(place - m_placeWrist, along), -0.05f, 0.32f);
+			float t = Mathf.Clamp(Vector3.Dot(place - m_placeWrist, along), -0.05f, 0.25f);
 			float offArm = Vector3.Distance(place, m_placeWrist + along * t);
 			if (offArm <= ArmLockReach)
 			{
@@ -174,6 +214,12 @@ namespace KerbalVR
 			float swing = Mathf.Asin(Mathf.Clamp(m.m02, -1.0f, 1.0f)) * Mathf.Rad2Deg;
 			float twist = Mathf.Atan2(-m.m12, m.m22) * Mathf.Rad2Deg;
 			float tip = Mathf.Atan2(-m.m01, m.m00) * Mathf.Rad2Deg;
+			if (Mathf.Abs(m.m02) > 0.9998f)
+			{
+				// swung square across the arm, twist and tip turn it about the same line: all of it goes into the twist
+				twist = Mathf.Atan2(m.m21, m.m11) * Mathf.Rad2Deg;
+				tip = 0;
+			}
 			vrWristTwist = Mathf.Clamp(Mathf.Round(twist), MinTwist, MaxTwist);
 			vrWristYaw = Mathf.Clamp(Mathf.Round(swing), MinWristTilt, MaxWristTilt);
 			vrWristPitch = Mathf.Clamp(Mathf.Round(tip), MinWristTilt, MaxWristTilt);
@@ -189,66 +235,106 @@ namespace KerbalVR
 			catch (Exception e) { Utils.LogWarning("Wrist computer's new place could not be saved: " + e.Message); }
 		}
 
+		// Nothing falls in orbit.  A kerbal beside a ship on an airless world counts as "sub-orbital" when it jumps or
+		// climbs, so the height above the ground is looked at too.
+		static bool ThingsFall()
+		{
+			Vessel vessel = FlightGlobals.ActiveVessel;
+			if (vessel == null) return false;
+			if (vessel.LandedOrSplashed || vessel.situation == Vessel.Situations.PRELAUNCH || vessel.situation == Vessel.Situations.FLYING) return true;
+			return vessel.heightFromTerrain >= 0 && vessel.heightFromTerrain < 500;
+		}
+
 		// Let go away from the arm: it drops to whatever is below and stays there, on the ship or the ground.
 		void LetFall()
 		{
 			Transform root = m_root.transform;
 			Vector3 from = root.position;
-			Vector3 gee = FlightGlobals.getGeeForceAtPosition(from);
+			Vector3 handScale = root.parent != null ? root.parent.lossyScale : Vector3.one;
+			bool inside = Scene.IsInIVA();
+			bool falls = ThingsFall();
 			Transform on = null;
-			Vector3 rest = from;
-			bool falls = false;
-			if (gee.magnitude > 0.05)
+			CelestialBody ground = null;
+			Vector3 rest = from, normal = root.up;
+
+			if (falls)
 			{
-				const int solid = (1 << 0) | (1 << 15) | (1 << 19); // parts, the ground and buildings, loose parts
-				if (Physics.Raycast(from, ((Vector3)gee).normalized, out RaycastHit hit, 60.0f, solid, QueryTriggerInteraction.Ignore))
+				Vector3 down = ((Vector3)FlightGlobals.getGeeForceAtPosition(inside ? FlightGlobals.ActiveVessel.GetWorldPos3D() : (Vector3d)from)).normalized;
+				// the cabin is a place of its own, turned its own way
+				if (inside) down = (InternalSpace.WorldToInternal(Quaternion.identity) * down).normalized;
+				normal = -down;
+
+				// inside: the cabin; outside: parts, the ground and buildings, loose parts
+				int solid = inside ? 1 << 20 : (1 << 0) | (1 << 15) | (1 << 19);
+				int count = Physics.RaycastNonAlloc(from, down, s_fallHits, 60.0f, solid, QueryTriggerInteraction.Ignore);
+				float nearest = float.MaxValue;
+				Part part = null;
+				for (int i = 0; i < count; i++)
 				{
-					Part part = hit.collider.GetComponentInParent<Part>();
-					bool ownBody = part != null && FlightGlobals.ActiveVessel != null && part.vessel == FlightGlobals.ActiveVessel && part.vessel.isEVA;
-					if (!ownBody)
+					if (s_fallHits[i].distance >= nearest) continue;
+					Part below = inside ? null : s_fallHits[i].collider.GetComponentInParent<Part>();
+					if (below != null && below.vessel != null && below.vessel.isEVA) continue; // through a kerbal, not onto one
+					nearest = s_fallHits[i].distance;
+					part = below;
+					rest = s_fallHits[i].point;
+					normal = s_fallHits[i].normal;
+				}
+				bool found = nearest < float.MaxValue;
+				if (inside)
+				{
+					on = PinAnchor();
+					if (!found)
 					{
-						rest = hit.point + hit.normal * (0.015f * Mathf.Max(root.lossyScale.x, 1e-6f));
-						falls = true;
-						if (part != null) on = part.transform;
-						else if (FlightGlobals.currentMainBody != null)
-						{
-							// the ground: a spot of its own, kept in place by latitude, longitude and height
-							DropGroundSpot();
-							m_groundBody = FlightGlobals.currentMainBody;
-							m_groundBody.GetLatLonAlt(rest, out m_groundLatitude, out m_groundLongitude, out m_groundAltitude);
-							m_groundSpot = new GameObject("KVR_WristGroundSpot").transform;
-							m_groundSpot.position = rest;
-							m_groundSpot.rotation = Quaternion.identity;
-							m_groundTurn = Quaternion.Inverse(m_groundBody.bodyTransform.rotation);
-							on = m_groundSpot;
-						}
+						// many cabins have no floor to hit: about where a seated kerbal's floor is
+						Camera head = HeadCamera();
+						float drop = head != null ? 0.9f * Mathf.Max(handScale.x, 1e-6f) - Vector3.Dot(from - head.transform.position, down) : 0;
+						rest = from + down * Mathf.Max(drop, 0);
 					}
 				}
+				else if (found)
+				{
+					if (part != null) on = part.transform;
+					else ground = FlightGlobals.currentMainBody;
+				}
+				rest += normal * (0.015f * Mathf.Max(root.lossyScale.x, 1e-6f));
 			}
-			// nothing to fall onto (in space, or held over the kerbal's own body): it stays by the nearest ship
-			if (on == null) on = PinAnchor();
-			if (on == null || (FlightGlobals.currentMainBody != null && on == FlightGlobals.currentMainBody.transform))
+			else
+			{
+				// in space it stays by the nearest ship
+				on = PinAnchor();
+				if (FlightGlobals.currentMainBody != null && on == FlightGlobals.currentMainBody.transform) on = null;
+			}
+			if (on == null && ground == null)
 			{
 				DeviceBackOnArm("nothing to leave it on here");
 				return;
 			}
 
-			var holder = new GameObject("KVR_WristLoose");
-			m_deviceHolder = holder.transform;
-			m_deviceHolder.SetParent(on, false);
+			m_looseOn = on;
+			m_groundBody = ground;
+			if (ground != null) ground.GetLatLonAlt(rest, out m_groundLatitude, out m_groundLongitude, out m_groundAltitude);
+			m_looseAt = WorldToLoose(from);
+			m_looseRest = WorldToLoose(rest);
+			Quaternion back = Quaternion.Inverse(LooseRotation);
+			m_looseTurn = back * root.rotation;
+			m_looseRestTurn = back * (Quaternion.FromToRotation(root.up, normal) * root.rotation); // it comes to lie on its back, screen up
+			m_deviceFalling = falls;
+			m_deviceFallSpeed = 0;
+			m_deviceLoose = true;
+
+			if (m_deviceHolder == null)
+			{
+				m_deviceHolder = new GameObject("KVR_WristLoose").transform;
+				DontDestroyOnLoad(m_deviceHolder.gameObject); // like the hands it otherwise hangs on
+			}
 			m_deviceHolder.position = from;
 			m_deviceHolder.rotation = root.rotation;
-			// the holder measures in the same metres the hand does, whatever the thing it lies on measures in
-			Vector3 parentScale = on.lossyScale, handScale = root.parent != null ? root.parent.lossyScale : Vector3.one;
-			m_deviceHolder.localScale = new Vector3(handScale.x / Mathf.Max(Mathf.Abs(parentScale.x), 1e-6f), handScale.y / Mathf.Max(Mathf.Abs(parentScale.y), 1e-6f), handScale.z / Mathf.Max(Mathf.Abs(parentScale.z), 1e-6f));
-			root.SetParent(m_deviceHolder, true);
+			m_deviceHolder.localScale = handScale; // the same metres as the hand
+			root.SetParent(m_deviceHolder, false);
 			root.localPosition = Vector3.zero;
 			root.localRotation = Quaternion.identity;
 			root.localScale = Vector3.one * vrWristScale;
-			m_deviceRest = on.InverseTransformPoint(rest);
-			m_deviceFalling = falls;
-			m_deviceFallSpeed = 0;
-			Utils.Log("Wrist computer let go off the arm, " + (falls ? "falling onto " : "left by ") + on.name);
+			Utils.Log("Wrist computer let go off the arm, " + (falls ? "falling onto " : "left by ") + (on != null ? on.name : "the ground"));
 		}
 	}
 }
