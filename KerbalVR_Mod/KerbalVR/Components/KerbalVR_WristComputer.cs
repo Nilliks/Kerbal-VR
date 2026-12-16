@@ -37,7 +37,7 @@ namespace KerbalVR
 		public static float vrWristArmFollow = 0.3f;  // 0 = turned exactly like the hand, 1 = turned fully like the predicted forearm
 		public static float vrWristPitch = 0.0f;      // degrees: tips the hand end of the device up or down
 		public static float vrWristYaw = -50.0f;      // degrees: swings the hand end of the device sideways
-		public const float MinWristTilt = -60.0f, MaxWristTilt = 60.0f;
+		public const float MinWristTilt = -180.0f, MaxWristTilt = 180.0f; // all the way round: the device can be set on the arm by hand at any angle
 		public static float vrWristLift = -0.04f;     // metres off the arm, out of the screen
 		public static float vrWristSide = -0.005f;    // metres sideways across the arm
 		public const float MinWristOffset = -0.30f, MaxWristOffset = 0.30f;
@@ -70,6 +70,7 @@ namespace KerbalVR
 			LoadHologram(node);
 			LoadMirror(node);
 			LoadInventoryHand(node);
+			LoadGrab(node);
 			node.TryGetValue(nameof(vrWristTwist), ref vrWristTwist);
 			vrWristTwist = Mathf.Clamp(vrWristTwist, MinTwist, MaxTwist);
 		}
@@ -174,6 +175,8 @@ namespace KerbalVR
 			}
 			if (s_current == this) s_current = null;
 			DropHeldShape();
+			if (m_deviceHolder != null) Destroy(m_deviceHolder.gameObject);
+			DropGroundSpot();
 			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
 			try { DestroyHologramPicture(); } catch (Exception e) { Utils.LogWarning("Wrist hologram picture could not be put away: " + e.Message); }
 			if (m_root != null) Destroy(m_root);
@@ -240,14 +243,19 @@ namespace KerbalVR
 				m_root = null;
 				s_flat.Clear();
 			}
-			if (m_root == null) Build();
-			if (m_root.transform.parent != leftHand.transform) m_root.transform.SetParent(leftHand.transform, false);
+			if (m_root == null)
+			{
+				Build();
+				DeviceBackOnArm(null); // a new device is on the arm
+			}
+			if (!DeviceOffArm && m_root.transform.parent != leftHand.transform) m_root.transform.SetParent(leftHand.transform, false);
 			if (!m_root.activeSelf) m_root.SetActive(true);
 
 			if (eva != m_eva || !m_evaKnown)
 			{
 				m_evaKnown = true;
 				m_eva = eva;
+				if (DeviceOffArm) DeviceBackOnArm("going in or out of the ship");
 				m_page = eva != null ? 0 : ScreenPage;
 				m_listOffset = 0;
 				m_confirmHelmet = false;
@@ -255,6 +263,7 @@ namespace KerbalVR
 			}
 
 			Place(leftHand);
+			UpdateDeviceGrab(leftHand, rightHand);
 			MatchLayer(leftHand);
 
 			if (m_confirmHelmet && Time.unscaledTime - m_confirmShownAt > 10.0f) m_confirmHelmet = false;
@@ -383,7 +392,8 @@ namespace KerbalVR
 			screenOut.Normalize();
 			Vector3 away = Vector3.Cross(towardHand, screenOut);
 
-			Quaternion rotation = Quaternion.LookRotation(away, screenOut) * Quaternion.AngleAxis(vrWristTwist, Vector3.right) *
+			Quaternion onArm = Quaternion.LookRotation(away, screenOut);
+			Quaternion rotation = onArm * Quaternion.AngleAxis(vrWristTwist, Vector3.right) *
 				Quaternion.AngleAxis(vrWristYaw, Vector3.up) * Quaternion.AngleAxis(vrWristPitch, Vector3.forward);
 			// The screen rolls around the arm toward the eyes, like a watch pushed round the wrist, so it can be read
 			// without holding the arm just so.  Only so far, and smoothly.
@@ -412,6 +422,13 @@ namespace KerbalVR
 
 			// the sliders move it in its own directions: x up the arm, y off the arm (out of the screen), z sideways
 			Vector3 position = wrist + rotation * new Vector3(-vrWristUpArm, vrWristLift, vrWristSide);
+
+			// remembered for a device set on the arm by hand (see UpdateDeviceGrab)
+			m_placeWrist = wrist;
+			m_placeToward = towardHand;
+			m_placeBase = Quaternion.AngleAxis(m_faceRoll, towardHand) * onArm;
+			m_placeKnown = space != null;
+			if (DeviceOffArm) return; // in a hand or lying somewhere
 
 			// kept relative to the hand, so it moves with the hand when the hand is updated again just before drawing
 			m_root.transform.localRotation = Quaternion.Inverse(handRotation) * rotation;

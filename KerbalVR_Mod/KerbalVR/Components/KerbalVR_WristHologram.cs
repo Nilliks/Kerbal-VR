@@ -846,7 +846,7 @@ namespace KerbalVR
 
 			if (m_holoGrabHand == null)
 			{
-				if (m_grabPanel != null) return; // the hands are busy with a flat screen
+				if (m_grabPanel != null || m_deviceHand != null) return; // the hands are busy with a flat screen or the device itself
 				// on the arm it rides the left hand, so only the right hand can take it; off the arm, either hand
 				Hand taker = null;
 				if (rightPressed && NearMenuBox(rightHand)) taker = rightHand;

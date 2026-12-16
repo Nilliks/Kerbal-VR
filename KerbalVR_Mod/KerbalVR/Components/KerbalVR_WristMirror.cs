@@ -479,7 +479,7 @@ namespace KerbalVR
 		void UpdateMirror(Hand rightHand)
 		{
 			Hand leftHand = InteractionSystem.Instance != null ? InteractionSystem.Instance.LeftHand : null;
-			Transform room = m_root.transform.parent != null ? m_root.transform.parent.parent : null; // what the hands move in
+			Transform room = leftHand != null ? leftHand.transform.parent : null; // what the hands move in
 			ReturnFront();
 
 			// boxes whose objects went with a rebuilt wrist computer, or that were left in a room the hands are no
@@ -806,7 +806,7 @@ namespace KerbalVR
 
 			if (m_grabPanel == null)
 			{
-				if (m_holoGrabHand != null) return false; // the hands are busy with the part menu
+				if (m_holoGrabHand != null || m_deviceHand != null) return false; // the hands are busy with the part menu or the device itself
 				// the one on the arm rides the left hand, so only the right hand can take it; the others, either hand
 				Hand taker = null;
 				Panel taken = null;

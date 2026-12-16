@@ -44,8 +44,17 @@ namespace KerbalVR
 		static readonly float[] tessellationChoices = { -1, 32, 16, 8, 1 };
 		static readonly string[] tessellationLabels = { "Same as 2D", "32", "16", "8", "Off" };
 
+		static SettingsWindow s_current;
+
+		/// <summary>Writes the settings as they are now to settings.cfg (for a setting changed in the headset).</summary>
+		internal static void SaveNow()
+		{
+			if (s_current != null) s_current.SaveIfDirty(true);
+		}
+
 		void Awake()
 		{
+			s_current = this;
 			DontDestroyOnLoad(this);
 			m_windowId = GetInstanceID();
 			GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
@@ -613,6 +622,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool wristGrab = WrapToggle(KerbalVR_WristComputer.vrWristGrab, " Grip the wrist computer to move it: let go near your arm and it locks on there, let go elsewhere and it falls");
+			if (wristGrab != KerbalVR_WristComputer.vrWristGrab)
+			{
+				KerbalVR_WristComputer.vrWristGrab = wristGrab;
+				MarkDirty();
+			}
+
 			bool inventoryHand = WrapToggle(KerbalVR_WristComputer.vrWristInventoryHand, " An item clicked out of an inventory rides your right hand; trigger away from the menus puts it down there");
 			if (inventoryHand != KerbalVR_WristComputer.vrWristInventoryHand)
 			{
@@ -651,7 +667,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer position, along the arm: {KerbalVR_WristComputer.vrWristUpArm * 100:0.#} cm toward the elbow  (below 0 moves it toward the hand)");
-			float wristAlong = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristUpArm, KerbalVR_WristComputer.MinAlongArm, KerbalVR_WristComputer.MaxAlongArm) * 200.0f) / 200.0f;
+			float wristAlong = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristUpArm, KerbalVR_WristComputer.MinAlongArm, KerbalVR_WristComputer.MaxAlongArm) * 1000.0f) / 1000.0f;
 			if (!Mathf.Approximately(wristAlong, KerbalVR_WristComputer.vrWristUpArm))
 			{
 				KerbalVR_WristComputer.vrWristUpArm = wristAlong;
@@ -681,7 +697,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer tipped up/down: {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristPitch)} degrees");
-			float vrWristPitchValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristPitch, KerbalVR_WristComputer.MinWristTilt, KerbalVR_WristComputer.MaxWristTilt) / 5.0f) * 5.0f;
+			float vrWristPitchValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristPitch, KerbalVR_WristComputer.MinWristTilt, KerbalVR_WristComputer.MaxWristTilt));
 			if (!Mathf.Approximately(vrWristPitchValue, KerbalVR_WristComputer.vrWristPitch))
 			{
 				KerbalVR_WristComputer.vrWristPitch = vrWristPitchValue;
@@ -689,7 +705,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer swung sideways: {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristYaw)} degrees");
-			float vrWristYawValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristYaw, KerbalVR_WristComputer.MinWristTilt, KerbalVR_WristComputer.MaxWristTilt) / 5.0f) * 5.0f;
+			float vrWristYawValue = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristYaw, KerbalVR_WristComputer.MinWristTilt, KerbalVR_WristComputer.MaxWristTilt));
 			if (!Mathf.Approximately(vrWristYawValue, KerbalVR_WristComputer.vrWristYaw))
 			{
 				KerbalVR_WristComputer.vrWristYaw = vrWristYawValue;
@@ -697,7 +713,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer position, up/down: {KerbalVR_WristComputer.vrWristLift * 100:0.#} cm  (below 0 lowers the screen, above 0 raises it)");
-			float wristLift = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristLift, KerbalVR_WristComputer.MinWristOffset, KerbalVR_WristComputer.MaxWristOffset) * 200.0f) / 200.0f;
+			float wristLift = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristLift, KerbalVR_WristComputer.MinWristOffset, KerbalVR_WristComputer.MaxWristOffset) * 1000.0f) / 1000.0f;
 			if (!Mathf.Approximately(wristLift, KerbalVR_WristComputer.vrWristLift))
 			{
 				KerbalVR_WristComputer.vrWristLift = wristLift;
@@ -705,7 +721,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer position, sideways: {KerbalVR_WristComputer.vrWristSide * 100:0.#} cm  (above 0 moves it away from you)");
-			float wristSide = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristSide, KerbalVR_WristComputer.MinWristOffset, KerbalVR_WristComputer.MaxWristOffset) * 200.0f) / 200.0f;
+			float wristSide = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristSide, KerbalVR_WristComputer.MinWristOffset, KerbalVR_WristComputer.MaxWristOffset) * 1000.0f) / 1000.0f;
 			if (!Mathf.Approximately(wristSide, KerbalVR_WristComputer.vrWristSide))
 			{
 				KerbalVR_WristComputer.vrWristSide = wristSide;
@@ -713,7 +729,7 @@ namespace KerbalVR
 			}
 
 			GUILayout.Label($"Wrist computer turned around the arm: {Mathf.RoundToInt(KerbalVR_WristComputer.vrWristTwist)} degrees");
-			float wristTwist = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristTwist, KerbalVR_WristComputer.MinTwist, KerbalVR_WristComputer.MaxTwist) / 5.0f) * 5.0f;
+			float wristTwist = Mathf.Round(GUILayout.HorizontalSlider(KerbalVR_WristComputer.vrWristTwist, KerbalVR_WristComputer.MinTwist, KerbalVR_WristComputer.MaxTwist));
 			if (!Mathf.Approximately(wristTwist, KerbalVR_WristComputer.vrWristTwist))
 			{
 				KerbalVR_WristComputer.vrWristTwist = wristTwist;
@@ -944,6 +960,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_WristComputer.vrWristInCockpit)] = Format(KerbalVR_WristComputer.vrWristInCockpit);
 				values[nameof(KerbalVR_WristComputer.vrMirrorPixels)] = KerbalVR_WristComputer.vrMirrorPixels.ToString("0", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrMirrorKeepMonitor)] = Format(KerbalVR_WristComputer.vrMirrorKeepMonitor);
+				values[nameof(KerbalVR_WristComputer.vrWristGrab)] = Format(KerbalVR_WristComputer.vrWristGrab);
 				values[nameof(KerbalVR_WristComputer.vrWristInventoryHand)] = Format(KerbalVR_WristComputer.vrWristInventoryHand);
 				values[nameof(KerbalVR_WristComputer.vrMirrorBackgroundClicks)] = Format(KerbalVR_WristComputer.vrMirrorBackgroundClicks);
 				values[nameof(KerbalVR_WristComputer.vrMirrorFlip)] = KerbalVR_WristComputer.vrMirrorFlip.ToString(CultureInfo.InvariantCulture);
