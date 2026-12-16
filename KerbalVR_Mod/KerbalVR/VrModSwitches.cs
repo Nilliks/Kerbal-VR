@@ -99,6 +99,7 @@ namespace KerbalVR
 			Step("Parallax", () => Parallax(running));
 			Step("EVE clouds", () => Clouds(running, changed));
 			Step("EVE shadows", () => EveShadows(running && vrDisableEveShadows));
+			Step("EVE shadow size", () => EveShadowsFollowPictureSize(running));
 
 			if (running && changed && !rebuiltForStereo)
 			{
@@ -299,6 +300,7 @@ namespace KerbalVR
 			Step("TUFX anti-aliasing", () => TufxTaa(vrDisableTufxTaa));
 			Step("Scatterer anti-aliasing", () => ScattererTaa(vrDisableScattererTaa));
 			Step("EVE shadows", () => EveShadows(vrDisableEveShadows));
+			Step("EVE shadow size", () => EveShadowsFollowPictureSize(true));
 			Step("EVE cloud buffers", CloudsFollowEyeSize);
 		}
 
@@ -795,6 +797,62 @@ namespace KerbalVR
 			bool changed = eveShadowsOff != off;
 			eveShadowsOff = off;
 			if (changed) SetBehavioursEnabled(type, !off); else SetCameraBehavioursEnabled(type, !off);
+		}
+
+		// Each of those layers notes the picture size once, when it is added to its camera, and works at half of that
+		// size from then on.  That is usually before VR starts or before SteamVR's resolution arrives, so in the headset
+		// it would keep working at the wrong size.  Give it the size of the picture it is really drawn into, and the
+		// monitor's size again when VR stops.  Nothing is done while the size is right.
+		static void EveShadowsFollowPictureSize(bool running)
+		{
+			Type type = FindType("Atmosphere.ScreenSpaceShadowsRenderer");
+			Type managerType = FindType("Atmosphere.ScreenSpaceShadowsManager");
+			if (type == null || managerType == null) return;
+
+			FieldInfo widthField = AccessTools.Field(type, "screenWidth");
+			FieldInfo heightField = AccessTools.Field(type, "screenHeight");
+			FieldInfo probeField = AccessTools.Field(type, "isReflectionProbeCamera");
+			MethodInfo update = AccessTools.Method(managerType, "UpdateRenderers");
+			if (widthField == null || heightField == null || probeField == null || update == null) return;
+
+			// the field, not the Instance property: the property creates a manager when there is none
+			var manager = AccessTools.Field(managerType, "instance")?.GetValue(null) as UnityEngine.Object;
+			if (manager == null) return;
+
+			bool resized = false;
+			ForEachCameraComponent(type, component =>
+			{
+				if ((bool)probeField.GetValue(component)) return;
+				Camera camera = component.GetComponent<Camera>();
+
+				int width, height;
+				if (camera.targetTexture != null)
+				{
+					width = camera.targetTexture.width;
+					height = camera.targetTexture.height;
+				}
+				else if (running)
+				{
+					width = UnityEngine.XR.XRSettings.eyeTextureWidth;
+					height = UnityEngine.XR.XRSettings.eyeTextureHeight;
+				}
+				else
+				{
+					width = Screen.width;
+					height = Screen.height;
+				}
+				if (width <= 0 || height <= 0) return;
+
+				int oldWidth = (int)widthField.GetValue(component), oldHeight = (int)heightField.GetValue(component);
+				if (width == oldWidth && height == oldHeight) return;
+
+				widthField.SetValue(component, width);
+				heightField.SetValue(component, height);
+				resized = true;
+				Utils.Log($"EVE ground shadows on {camera.name} set to the picture size {width}x{height} (was {oldWidth}x{oldHeight})");
+			});
+
+			if (resized) update.Invoke(manager, null);
 		}
 	}
 }

@@ -398,6 +398,7 @@ namespace KerbalVR
 		internal Vector3 GetKerbalMovementThrottle()
 		{
 			Vector2 moveStick = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStick = Vector2.zero; // the stick is zooming the wrist's flat screen
 			return new Vector3(
 				moveStick.x,
 				m_rcsUpAction.GetAxis(SteamVR_Input_Sources.Any) - m_rcsDownAction.GetAxis(SteamVR_Input_Sources.Any),
@@ -476,7 +477,9 @@ namespace KerbalVR
 
 			// rotation needs to be done after the main method or else it will get overwritten
 			Vector2 lookStickInput = m_lookStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.StickCaptured) lookStickInput = Vector2.zero; // the stick is scrolling the wrist hologram
 			Vector2 moveStickInput = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStickInput = Vector2.zero; // the stick is zooming the wrist's flat screen
 
 			float yaw = lookStickInput.x;
 
@@ -513,6 +516,7 @@ namespace KerbalVR
 		internal void GetKerbalRotationInput(out float yaw, out float pitch, out float roll)
 		{
 			Vector2 lookStickInput = m_lookStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.StickCaptured) lookStickInput = Vector2.zero; // the stick is scrolling the wrist hologram
 
 			yaw = m_lookStickIsRoll ? 0.0f : lookStickInput.x; // rotation around up
 			pitch = lookStickInput.y; // rotation around right
@@ -556,6 +560,7 @@ namespace KerbalVR
 			// ----- translation
 
 			Vector2 moveStickInput = m_moveStickAction.GetAxis(SteamVR_Input_Sources.Any);
+			if (KerbalVR_WristComputer.MoveStickCaptured) moveStickInput = Vector2.zero; // the stick is zooming the wrist's flat screen
 			float verticalInput = m_rcsUpAction.GetAxis(SteamVR_Input_Sources.Any) - m_rcsDownAction.GetAxis(SteamVR_Input_Sources.Any);
 
 			// TODO: deadzone/exponent? builtin response seems OK

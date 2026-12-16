@@ -29,6 +29,19 @@ namespace KerbalVR
 		protected Rigidbody fingertipRigidbody;
 		#endregion
 
+		/// <summary>How fast the fingertip has been moving in the last tenth of a second, metres per second.</summary>
+		internal float Speed { get; private set; }
+		Vector3 m_lastPosition;
+
+		protected void Update()
+		{
+			float dt = Time.unscaledDeltaTime;
+			if (dt <= 0.0f) return;
+			float now = (transform.position - m_lastPosition).magnitude / dt;
+			m_lastPosition = transform.position;
+			Speed = Mathf.Max(now, Speed * Mathf.Exp(-dt * 20.0f));
+		}
+
 		internal void Initialize(Hand hand)
 		{
 			this.hand = hand;

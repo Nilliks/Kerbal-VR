@@ -107,6 +107,9 @@ namespace KerbalVR
 			node.TryGetValue(nameof(UISystem.vrMenusOnMonitorHeadsetOff), ref UISystem.vrMenusOnMonitorHeadsetOff);
 			node.TryGetValue(nameof(UISystem.vrEscMenuOnMonitor), ref UISystem.vrEscMenuOnMonitor);
 			node.TryGetValue(nameof(vrEvaNearClip), ref vrEvaNearClip);
+			node.TryGetValue(nameof(InternalModules.VRSwitch.vrSwitchGuard), ref InternalModules.VRSwitch.vrSwitchGuard);
+			node.TryGetValue(nameof(EvaPartMenus.vrEvaPartMenus), ref EvaPartMenus.vrEvaPartMenus);
+			EvaPartMenus.vrEvaPartMenus = Mathf.Clamp(EvaPartMenus.vrEvaPartMenus, EvaPartMenus.Stock, EvaPartMenus.Everything);
 			node.TryGetValue(nameof(vrEvaInstantJump), ref vrEvaInstantJump);
 			node.TryGetValue(nameof(vrEvaInstantMovingJump), ref vrEvaInstantMovingJump);
 			node.TryGetValue(nameof(vrEvaGroundUnderFeetOnly), ref vrEvaGroundUnderFeetOnly);
@@ -198,6 +201,67 @@ namespace KerbalVR
 			if (!m_activeNow || !m_instantJump || m_eva == null || m_eva.On_jump_complete == null) return;
 			bool standing = System.Math.Abs(m_eva.On_jump_complete.TimerDuration - 0.2) < 0.001;
 			if (standing || (vrEvaInstantMovingJump && vrEvaGroundUnderFeetOnly)) m_eva.On_jump_complete.TimerDuration = 0.0;
+			m_standUpInJump = false;
+			if (!m_takeOffWrapped && m_eva.On_jump_complete.OnEvent != null)
+			{
+				m_takeOffWrapped = true;
+				var stockPush = m_eva.On_jump_complete.OnEvent;
+				m_eva.On_jump_complete.OnEvent = () =>
+				{
+					if (this != null) LevelTakeOff();
+					stockPush();
+				};
+			}
+		}
+
+		// The stock run-up also straightens the body and its speed.  Without it a sprinting kerbal takes off as it
+		// runs: leaning, with its speed pointing down into the ground (5 m/s down at 5 m/s along), so it trips, and
+		// the game answers a touch-down that far over with the getting-up state instead of a landing.  So right before
+		// the push the body is stood up on its feet, the speed is laid along the ground, and it is kept standing
+		// until it lands.
+		bool m_takeOffWrapped;
+		bool m_standUpInJump;
+
+		void LevelTakeOff()
+		{
+			if (!m_activeNow || !m_instantJump || m_eva == null || m_eva.vessel == null || m_eva.vessel.packed) return;
+			if (m_eva.On_jump_complete.TimerDuration > 0.0) return; // the stock run-up has done it
+			Rigidbody body = m_eva.part != null ? m_eva.part.rb : null;
+			if (body == null) return;
+			Vector3 up = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
+			Vector3 before = body.velocity;
+			Vector3 along = Vector3.ProjectOnPlane(before, up);
+			if (along.sqrMagnitude < 0.25f) return; // standing
+
+			float lean = Vector3.Angle(m_eva.transform.up, up);
+			Transform feet = m_eva.footPivot;
+			Vector3 feetBefore = feet != null ? feet.position : Vector3.zero;
+			m_eva.transform.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
+			if (feet != null) m_eva.transform.position += feetBefore - feet.position;
+
+			// uphill the speed follows the slope, so the kerbal doesn't run into it; never downwards
+			float rise = 0.0f;
+			Vector3 ground = m_eva.vessel.HeightFromSurfaceHit.normal;
+			float steep = Vector3.Dot(ground, up);
+			if (steep > 0.5f) rise = Mathf.Max(0.0f, -Vector3.Dot(along, ground) / steep);
+			body.velocity = along + up * rise;
+			body.angularVelocity = Vector3.zero;
+			m_standUpInJump = true;
+			Utils.Log($"EVA jump: levelled at take-off, lean {lean:0} degrees, against gravity {Vector3.Dot(before, up):0.0} -> {rise:0.0} m/s, along the ground {along.magnitude:0.0} m/s");
+		}
+
+		// Between that take-off and the landing, without the jetpack.  Every other state ends it.
+		void KeepStandingInJump(KFSMState state)
+		{
+			if (!m_standUpInJump || state == m_eva.st_jump) return;
+			if (state != m_eva.st_idle_fl || m_eva.JetpackDeployed || m_eva.vessel == null || m_eva.vessel.packed || m_eva.part == null || m_eva.part.rb == null)
+			{
+				m_standUpInJump = false;
+				return;
+			}
+			Vector3 up = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
+			m_eva.transform.rotation = Quaternion.FromToRotation(m_eva.transform.up, up) * m_eva.transform.rotation;
+			m_eva.part.rb.angularVelocity = Vector3.zero;
 		}
 
 		// Once per kerbal: what the other mods draw over the finished solid things on the camera we look through
@@ -229,8 +293,10 @@ namespace KerbalVR
 
 			Vector3 velocity = m_eva.part != null && m_eva.part.rb != null ? m_eva.part.rb.velocity : Vector3.zero;
 			float up = Vector3.Dot(velocity, m_eva.transform.up);
+			Vector3 gravityUp = FlightGlobals.getUpAxis(m_eva.vessel.mainBody, m_eva.transform.position);
 			Utils.Log($"EVA jump: +{Time.time - m_jumpLogStart:0.00} s state '{(state != null ? state.name : "none")}', speed up {up:0.0} m/s, along the ground {(float)m_eva.vessel.horizontalSrfSpeed:0.0} m/s, " +
-				$"landed {m_eva.vessel.Landed}, wait {(m_eva.On_jump_complete != null ? m_eva.On_jump_complete.TimerDuration : -1):0.00} s, instant jump {m_instantJump}");
+				$"landed {m_eva.vessel.Landed}, wait {(m_eva.On_jump_complete != null ? m_eva.On_jump_complete.TimerDuration : -1):0.00} s, instant jump {m_instantJump}, " +
+				$"lean {Vector3.Angle(m_eva.transform.up, gravityUp):0} degrees, against gravity {Vector3.Dot(velocity, gravityUp):0.0} m/s");
 		}
 
 		void UpdateSpeeds(bool active)
@@ -412,6 +478,7 @@ namespace KerbalVR
 				m_eva.On_jump_complete.TimerDuration = 0.0;
 			}
 			LogJump(state);
+			KeepStandingInJump(state);
 
 			// The game sets the kerbal's speed itself every physics step, and on stopping it runs the speed down from
 			// full over 0.3 s (so twice the walking speed coasts twice as far).  It starts that run-down from this

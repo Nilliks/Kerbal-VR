@@ -13,6 +13,11 @@ namespace KerbalVR.InternalModules
 {
 	public class VRSwitch : InternalModule
 	{
+		// KerbalVRConfig node in settings.cfg
+		public static bool vrSwitchGuard = true; // a hand that only passes by or through the panel doesn't flip switches
+		const float MaxTouchSpeed = 1.0f;     // faster than this the hand is on its way somewhere else
+		const float FlipAgainSeconds = 0.5f;  // a finger still lying there after a flip doesn't flip it straight back
+
 		[KSPField]
 		public string switchTransformName = string.Empty;
 
@@ -118,6 +123,28 @@ namespace KerbalVR.InternalModules
 			/// Use to prevent sticky switch after toggle
 			/// </summary>
 			bool m_stateChanged = false;
+			float m_flipTime = -10.0f;
+			float m_ignoredLogTime = -10.0f;
+
+			// Why a touch is not meant for this switch, or null.  The pods are small and the hands reach right through
+			// their panels, so an arm raised to look at the wrist computer sweeps its fingertip across the switches.
+			string NotMeant(Hand hand)
+			{
+				if (!vrSwitchGuard) return null;
+				if (Time.unscaledTime - m_flipTime < FlipAgainSeconds) return "just flipped";
+				if (hand.FingertipSpeed > MaxTouchSpeed) return "hand passing by";
+				Vector3 outOfPanel = transform.parent.TransformDirection(switchModule.zeroVector);
+				if (Vector3.Dot(hand.GripPosition - transform.position, outOfPanel) < 0.0f) return "hand is behind the panel";
+				if (SteamVR_Actions.default_GrabGrip[hand.handType].state) return "hand is gripping";
+				// the right hand is working the wrist computer or a flat screen: neither hand means the panel
+				if (KerbalVR_WristComputer.OwnsTrigger(InteractionSystem.Instance.RightHand)) return "wrist computer in use";
+				return null;
+			}
+
+			void LogTouch(Hand hand, string what)
+			{
+				Utils.Log($"Switch {switchModule.internalProp.propName}: {what} ({hand.handType}, fingertip {hand.FingertipSpeed:0.00} m/s)");
+			}
 
 			float GetFingertipAngle(Vector3 fingertipCenter)
 			{
@@ -137,6 +164,17 @@ namespace KerbalVR.InternalModules
 			public void OnEnter(Hand hand, Collider buttonCollider)
 			{
 				m_interactable = !switchModule.cover || switchModule.cover.IsOpen;
+
+				string notMeant = m_interactable ? NotMeant(hand) : null;
+				if (notMeant != null)
+				{
+					m_interactable = false;
+					if (Time.unscaledTime - m_ignoredLogTime > 5.0f)
+					{
+						m_ignoredLogTime = Time.unscaledTime;
+						LogTouch(hand, "touch ignored, " + notMeant);
+					}
+				}
 
 				if (m_interactable)
 				{
@@ -185,6 +223,8 @@ namespace KerbalVR.InternalModules
 						switchModule.m_ivaSwitch.SetState(false);
 						clampedAngle = switchModule.maxAngle;
 						m_stateChanged = true;
+						m_flipTime = Time.unscaledTime;
+						LogTouch(hand, "off");
 						HapticUtils.Snap(hand.handType);
 					}
 					else if (canSwitchOn && clampedAngle < switchOnThreshold)
@@ -193,6 +233,8 @@ namespace KerbalVR.InternalModules
 						switchModule.m_ivaSwitch.SetState(true);
 						clampedAngle = switchModule.minAngle;
 						m_stateChanged = true;
+						m_flipTime = Time.unscaledTime;
+						LogTouch(hand, "on");
 						HapticUtils.Snap(hand.handType);
 					}
 
