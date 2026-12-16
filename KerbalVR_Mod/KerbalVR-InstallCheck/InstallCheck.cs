@@ -38,13 +38,13 @@ namespace InstallCheck
 			CheckEVE();
 			CheckThroughTheEyes();
 
-			// these files must exist
+			// these files must exist, either where vrinstaller used to put them or in the mod's own PluginData folder
 			CheckRequiredFiles(new string[]
 			{
 				"KSP_x64_Data/Managed/System.Runtime.Serialization.dll",
 				"KSP_x64_Data/Managed/System.ServiceModel.Internals.dll",
 				"KSP_x64_Data/Plugins/openvr_api.dll",
-				"KSP_X64_Data/Plugins/XRSDKOpenVR.dll"
+				"KSP_x64_Data/Plugins/XRSDKOpenVR.dll"
 			});
 		}
 
@@ -52,7 +52,8 @@ namespace InstallCheck
 		{
 			if (XRSettings.supportedDevices.IndexOf("OpenVR") == -1)
 			{
-				Alert("Unity VR is not enabled.  Please run VRInstaller.exe and point it at your KSP directory:\r\n" + Path.GetFullPath(KSPUtil.ApplicationRootPath));
+				// not fatal: KerbalVR itself offers to enable it
+				Debug.Log("[KerbalVR] Unity VR is not enabled in the game files");
 			}
 		}
 
@@ -211,7 +212,8 @@ namespace InstallCheck
 			string errorMessage = string.Empty;
 			foreach (var filePath in requiredFiles)
 			{
-				if (!File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, filePath)))
+				string pluginDataPath = Path.Combine(KSPUtil.ApplicationRootPath, "GameData/KerbalVR/PluginData", Path.GetFileName(filePath));
+				if (!File.Exists(Path.Combine(KSPUtil.ApplicationRootPath, filePath)) && !File.Exists(pluginDataPath))
 				{
 					errorMessage += "Missing file: " + filePath + Environment.NewLine;
 				}
