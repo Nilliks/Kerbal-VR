@@ -69,6 +69,7 @@ namespace KerbalVR
 			vrWristSide = Mathf.Clamp(vrWristSide, MinWristOffset, MaxWristOffset);
 			LoadHologram(node);
 			LoadMirror(node);
+			LoadInventoryHand(node);
 			node.TryGetValue(nameof(vrWristTwist), ref vrWristTwist);
 			vrWristTwist = Mathf.Clamp(vrWristTwist, MinTwist, MaxTwist);
 		}
@@ -172,6 +173,7 @@ namespace KerbalVR
 				Utils.LogWarning("Wrist hologram could not be put away: " + e.Message);
 			}
 			if (s_current == this) s_current = null;
+			DropHeldShape();
 			try { DestroyMirror(); } catch (Exception e) { Utils.LogWarning("Wrist flat screen could not be put away: " + e.Message); }
 			try { DestroyHologramPicture(); } catch (Exception e) { Utils.LogWarning("Wrist hologram picture could not be put away: " + e.Message); }
 			if (m_root != null) Destroy(m_root);
@@ -271,6 +273,7 @@ namespace KerbalVR
 			}
 
 			UpdateHologram(leftHand, rightHand);
+			UpdateHeldItem(rightHand);
 			UpdateMirror(rightHand);
 			if (rightHand != null) Touch(rightHand);
 		}

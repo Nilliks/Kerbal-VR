@@ -240,7 +240,7 @@ namespace KerbalVR
 		/// <summary>The right fingertip is pointing at the wrist screen or the hologram: the trigger belongs to them.</summary>
 		internal static bool OwnsTrigger(Hand hand)
 		{
-			return hand != null && hand.handType == SteamVR_Input_Sources.RightHand && (Fresh(s_overScreenFrame) || Fresh(s_overHologramFrame));
+			return hand != null && hand.handType == SteamVR_Input_Sources.RightHand && (Fresh(s_overScreenFrame) || Fresh(s_overHologramFrame) || HoldingItem);
 		}
 
 		/// <summary>The right stick is scrolling the hologram, so it shouldn't also turn the kerbal.</summary>

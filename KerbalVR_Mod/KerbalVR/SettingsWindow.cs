@@ -613,6 +613,13 @@ namespace KerbalVR
 				MarkDirty();
 			}
 
+			bool inventoryHand = WrapToggle(KerbalVR_WristComputer.vrWristInventoryHand, " An item clicked out of an inventory rides your right hand; trigger away from the menus puts it down there");
+			if (inventoryHand != KerbalVR_WristComputer.vrWristInventoryHand)
+			{
+				KerbalVR_WristComputer.vrWristInventoryHand = inventoryHand;
+				MarkDirty();
+			}
+
 			bool wristInCockpit = WrapToggle(KerbalVR_WristComputer.vrWristInCockpit, " Wrist computer also shows inside the ship (flat screen page only)");
 			if (wristInCockpit != KerbalVR_WristComputer.vrWristInCockpit)
 			{
@@ -937,6 +944,7 @@ namespace KerbalVR
 				values[nameof(KerbalVR_WristComputer.vrWristInCockpit)] = Format(KerbalVR_WristComputer.vrWristInCockpit);
 				values[nameof(KerbalVR_WristComputer.vrMirrorPixels)] = KerbalVR_WristComputer.vrMirrorPixels.ToString("0", CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrMirrorKeepMonitor)] = Format(KerbalVR_WristComputer.vrMirrorKeepMonitor);
+				values[nameof(KerbalVR_WristComputer.vrWristInventoryHand)] = Format(KerbalVR_WristComputer.vrWristInventoryHand);
 				values[nameof(KerbalVR_WristComputer.vrMirrorBackgroundClicks)] = Format(KerbalVR_WristComputer.vrMirrorBackgroundClicks);
 				values[nameof(KerbalVR_WristComputer.vrMirrorFlip)] = KerbalVR_WristComputer.vrMirrorFlip.ToString(CultureInfo.InvariantCulture);
 				values[nameof(KerbalVR_WristComputer.vrWristTwist)] = KerbalVR_WristComputer.vrWristTwist.ToString("0.##", CultureInfo.InvariantCulture);
